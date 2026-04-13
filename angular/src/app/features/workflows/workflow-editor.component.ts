@@ -1,0 +1,395 @@
+/**
+ * Workflow Editor Component
+ * ─────────────────────────
+ * Visual graph editor using SVG + Angular CDK drag-and-drop.
+ * - Drag nodes to reposition them
+ * - Click a node to edit its config
+ * - Left panel: YAML source editor
+ * - Right panel: SVG graph canvas
+ */
+
+import {
+  Component, OnInit, inject, signal, computed, ElementRef, ViewChild
+} from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ReactiveFormsModule, FormBuilder } from '@angular/forms';
+import { FormsModule } from '@angular/forms';
+import { MatCardModule } from '@angular/material/card';
+import { MatButtonModule } from '@angular/material/button';
+import { MatIconModule } from '@angular/material/icon';
+import { MatTabsModule } from '@angular/material/tabs';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { MatSelectModule } from '@angular/material/select';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { MatExpansionModule } from '@angular/material/expansion';
+import { MatChipsModule } from '@angular/material/chips';
+import { ApiService } from '../../core/api.service';
+import { Workflow, WorkflowNode } from '../../core/models';
+
+// Node type metadata
+const NODE_TYPES = [
+  { type: 'input',           color: '#4CAF50', icon: 'input' },
+  { type: 'output',          color: '#2196F3', icon: 'output' },
+  { type: 'llm',             color: '#9C27B0', icon: 'psychology' },
+  { type: 'retriever',       color: '#FF9800', icon: 'search' },
+  { type: 'query_expansion', color: '#00BCD4', icon: 'expand' },
+  { type: 'reranker',        color: '#795548', icon: 'sort' },
+  { type: 'prompt',          color: '#607D8B', icon: 'edit_note' },
+  { type: 'transform',       color: '#009688', icon: 'transform' },
+  { type: 'http',            color: '#F44336', icon: 'http' },
+  { type: 'condition',       color: '#FFC107', icon: 'call_split' },
+] as const;
+
+type NodeTypeTuple = typeof NODE_TYPES;
+type NodeTypeStr = NodeTypeTuple[number]['type'];
+
+@Component({
+  selector: 'app-workflow-editor',
+  standalone: true,
+  imports: [
+    CommonModule, RouterLink, ReactiveFormsModule, FormsModule,
+    MatCardModule, MatButtonModule, MatIconModule, MatTabsModule,
+    MatFormFieldModule, MatInputModule, MatSnackBarModule, MatSelectModule,
+    MatTooltipModule, MatExpansionModule, MatChipsModule,
+  ],
+  template: `
+    <div class="page-container">
+      <!-- Header -->
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:20px">
+        <button mat-icon-button [routerLink]="['/use-cases', ucId, 'workflows']">
+          <mat-icon>arrow_back</mat-icon>
+        </button>
+        <h1 style="margin:0">{{ workflow()?.name || 'Workflow Editor' }}</h1>
+        <span style="flex:1"></span>
+        <button mat-stroked-button (click)="saveYaml()">
+          <mat-icon>save</mat-icon> Sauvegarder
+        </button>
+        <button mat-raised-button color="primary" [routerLink]="['/use-cases', ucId, 'workflows', wfId, 'executions']">
+          <mat-icon>play_arrow</mat-icon> Exécuter
+        </button>
+      </div>
+
+      <!-- Editor -->
+      <div style="display:grid; grid-template-columns:1fr 1.6fr; gap:16px; height:calc(100vh - 180px)">
+
+        <!-- Left: YAML editor + node palette -->
+        <div style="display:flex; flex-direction:column; gap:12px; overflow:hidden">
+
+          <!-- Node palette -->
+          <mat-card style="flex-shrink:0">
+            <mat-card-header><mat-card-title style="font-size:0.9rem">Palette de noeuds</mat-card-title></mat-card-header>
+            <mat-card-content>
+              <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px">
+                @for (nt of nodeTypes; track nt.type) {
+                  <button mat-stroked-button (click)="addNode(nt.type)"
+                    [style.border-color]="nt.color"
+                    [style.color]="nt.color"
+                    style="font-size:0.7rem; padding:0 8px; height:28px">
+                    <mat-icon style="font-size:14px; height:14px; width:14px; margin-right:4px">{{ nt.icon }}</mat-icon>
+                    {{ nt.type }}
+                  </button>
+                }
+              </div>
+            </mat-card-content>
+          </mat-card>
+
+          <!-- YAML editor -->
+          <mat-card style="flex:1; overflow:hidden; display:flex; flex-direction:column">
+            <mat-card-header>
+              <mat-card-title style="font-size:0.9rem">Définition YAML</mat-card-title>
+            </mat-card-header>
+            <mat-card-content style="flex:1; overflow:hidden; display:flex; flex-direction:column">
+              <textarea
+                [(ngModel)]="yamlSource"
+                style="flex:1; background:#1e1e2e; color:#cdd6f4; border:1px solid #333;
+                       font-family:monospace; font-size:0.8rem; padding:12px;
+                       resize:none; outline:none; border-radius:4px; width:100%;"
+                spellcheck="false"
+              ></textarea>
+            </mat-card-content>
+          </mat-card>
+        </div>
+
+        <!-- Right: SVG graph canvas -->
+        <mat-card style="overflow:hidden; display:flex; flex-direction:column">
+          <mat-card-header>
+            <mat-card-title style="font-size:0.9rem">Graph du workflow</mat-card-title>
+            <span style="flex:1"></span>
+            <button mat-icon-button matTooltip="Recentrer" (click)="resetView()">
+              <mat-icon>center_focus_strong</mat-icon>
+            </button>
+          </mat-card-header>
+          <mat-card-content style="flex:1; overflow:hidden; padding:0">
+            <svg #svgCanvas width="100%" height="100%"
+              style="background:#0d0d1a; cursor:grab"
+              (mousedown)="onSvgMouseDown($event)"
+              (mousemove)="onSvgMouseMove($event)"
+              (mouseup)="onSvgMouseUp($event)">
+
+              <defs>
+                <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                  <path d="M0,0 L0,6 L8,3 z" fill="#666"/>
+                </marker>
+              </defs>
+
+              <g [attr.transform]="'translate(' + panX + ',' + panY + ') scale(' + zoom + ')'">
+                <!-- Edges -->
+                @for (edge of graphEdges(); track edge.key) {
+                  <g>
+                    <path [attr.d]="edge.path" fill="none" stroke="#555" stroke-width="2"
+                      marker-end="url(#arrow)"/>
+                    @if (edge.label) {
+                      <text [attr.x]="edge.midX" [attr.y]="edge.midY - 6"
+                        fill="#888" font-size="10" text-anchor="middle">{{ edge.label }}</text>
+                    }
+                  </g>
+                }
+
+                <!-- Nodes -->
+                @for (node of graphNodes(); track node.id) {
+                  <g [attr.transform]="'translate(' + node.x + ',' + node.y + ')'"
+                    style="cursor:pointer"
+                    (mousedown)="startDrag($event, node.id)"
+                    (click)="selectNode(node.id)">
+
+                    <!-- Shadow -->
+                    <rect x="-62" y="-22" width="124" height="54" rx="8"
+                      fill="#000" opacity="0.3" transform="translate(2,2)"/>
+
+                    <!-- Node box -->
+                    <rect x="-62" y="-22" width="124" height="54" rx="8"
+                      [attr.fill]="node.color"
+                      [attr.stroke]="selectedNodeId() === node.id ? '#fff' : 'transparent'"
+                      stroke-width="2"/>
+
+                    <!-- Icon area -->
+                    <rect x="-62" y="-22" width="28" height="54" rx="8" fill="rgba(0,0,0,0.25)"/>
+                    <text x="-48" y="7" text-anchor="middle" fill="white"
+                      font-family="Material Icons" font-size="16">{{ node.icon }}</text>
+
+                    <!-- Label -->
+                    <text x="18" y="-4" text-anchor="middle" fill="white"
+                      font-size="11" font-weight="600">{{ node.label | slice:0:12 }}</text>
+                    <text x="18" y="12" text-anchor="middle" fill="rgba(255,255,255,0.7)"
+                      font-size="9">{{ node.type }}</text>
+
+                    <!-- Condition indicator -->
+                    @if (node.hasConditions) {
+                      <circle cx="58" cy="-18" r="7" fill="#FFC107"/>
+                      <text x="58" y="-14" text-anchor="middle" fill="#000"
+                        font-size="10" font-weight="bold">!</text>
+                    }
+                  </g>
+                }
+              </g>
+            </svg>
+          </mat-card-content>
+        </mat-card>
+      </div>
+
+      <!-- Node config panel (slide-in) -->
+      @if (selectedNodeId() && selectedNodeDef()) {
+        <div style="position:fixed; right:0; top:64px; bottom:0; width:320px;
+                    background:#1a1a2e; border-left:1px solid #333; padding:16px;
+                    overflow-y:auto; z-index:100">
+          <div style="display:flex; align-items:center; margin-bottom:16px">
+            <h3 style="margin:0; flex:1">{{ selectedNodeDef()!.label || selectedNodeId() }}</h3>
+            <button mat-icon-button (click)="selectedNodeId.set(null)">
+              <mat-icon>close</mat-icon>
+            </button>
+          </div>
+
+          <p style="color:#888; font-size:0.8rem">Type: <code>{{ selectedNodeDef()!.type }}</code></p>
+
+          <!-- Dependencies / conditions -->
+          @if (selectedNodeDef()!.depends_on?.length) {
+            <h4>Dépendances</h4>
+            @for (dep of selectedNodeDef()!.depends_on; track dep.node_id) {
+              <mat-expansion-panel>
+                <mat-expansion-panel-header>
+                  <mat-panel-title>{{ dep.node_id }}</mat-panel-title>
+                  <mat-panel-description>{{ dep.condition_logic }}</mat-panel-description>
+                </mat-expansion-panel-header>
+                @for (cond of dep.conditions; track cond.field) {
+                  <div style="background:#0d0d1a; padding:8px; border-radius:4px; margin:4px 0; font-size:0.8rem">
+                    <code>{{ cond.field }} {{ cond.operator }} {{ cond.value }}</code>
+                  </div>
+                }
+              </mat-expansion-panel>
+            }
+          }
+
+          <!-- Config -->
+          <h4>Configuration</h4>
+          <pre style="background:#0d0d1a; padding:12px; border-radius:4px; font-size:0.75rem; overflow:auto; white-space:pre-wrap">{{
+            selectedNodeDef()!.config | json
+          }}</pre>
+        </div>
+      }
+    </div>
+  `,
+})
+export class WorkflowEditorComponent implements OnInit {
+  private readonly api = inject(ApiService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly snack = inject(MatSnackBar);
+
+  @ViewChild('svgCanvas') svgCanvas!: ElementRef<SVGElement>;
+
+  ucId = '';
+  wfId = '';
+  workflow = signal<Workflow | null>(null);
+  yamlSource = '';
+  selectedNodeId = signal<string | null>(null);
+  nodeTypes = NODE_TYPES;
+
+  // Pan & zoom
+  panX = 40;
+  panY = 40;
+  zoom = 1;
+  private isPanning = false;
+  private panStart = { x: 0, y: 0 };
+
+  // Drag state
+  private draggingNodeId: string | null = null;
+  private dragStart = { x: 0, y: 0 };
+  private nodePositions = new Map<string, { x: number; y: number }>();
+
+  selectedNodeDef = computed(() => {
+    const nid = this.selectedNodeId();
+    const wf = this.workflow();
+    if (!nid || !wf) return null;
+    return wf.definition.nodes.find(n => n.id === nid) ?? null;
+  });
+
+  graphNodes = computed(() => {
+    const wf = this.workflow();
+    if (!wf) return [];
+    return wf.definition.nodes.map((n, i) => {
+      const pos = this.nodePositions.get(n.id) ?? this._autoPos(n, i, wf.definition.nodes);
+      const meta = NODE_TYPES.find(t => t.type === n.type) ?? { color: '#607D8B', icon: 'help' };
+      return {
+        id: n.id,
+        label: n.label || n.id,
+        type: n.type,
+        x: pos.x,
+        y: pos.y,
+        color: meta.color,
+        icon: meta.icon,
+        hasConditions: n.depends_on?.some(d => d.conditions?.length > 0) ?? false,
+      };
+    });
+  });
+
+  graphEdges = computed(() => {
+    const wf = this.workflow();
+    if (!wf) return [];
+    const nodePos = new Map(this.graphNodes().map(n => [n.id, { x: n.x, y: n.y }]));
+    return wf.definition.edges.map(e => {
+      const src = nodePos.get(e.from);
+      const dst = nodePos.get(e.to);
+      if (!src || !dst) return null;
+      const midX = (src.x + dst.x) / 2;
+      const midY = (src.y + dst.y) / 2;
+      const path = `M${src.x},${src.y + 16} C${src.x},${midY} ${dst.x},${midY} ${dst.x},${dst.y - 22}`;
+      return { key: `${e.from}-${e.to}`, path, midX, midY, label: e.label };
+    }).filter(Boolean) as { key: string; path: string; midX: number; midY: number; label?: string }[];
+  });
+
+  ngOnInit() {
+    this.ucId = this.route.snapshot.paramMap.get('ucId')!;
+    this.wfId = this.route.snapshot.paramMap.get('wfId')!;
+    this.api.getWorkflow(this.ucId, this.wfId).subscribe(wf => {
+      this.workflow.set(wf);
+      this.yamlSource = wf.yaml_source ?? '';
+      // Load positions from definition
+      wf.definition.nodes.forEach(n => {
+        if (n.position) this.nodePositions.set(n.id, n.position);
+      });
+    });
+  }
+
+  private _autoPos(node: WorkflowNode, index: number, allNodes: WorkflowNode[]) {
+    // Simple left-to-right layout based on dependency depth
+    const depth = this._nodeDepth(node.id, allNodes);
+    const sameDepth = allNodes.filter((_, i) => this._nodeDepth(allNodes[i].id, allNodes) === depth);
+    const posInDepth = sameDepth.indexOf(node);
+    return { x: 80 + depth * 200, y: 60 + posInDepth * 100 };
+  }
+
+  private _nodeDepth(nodeId: string, nodes: WorkflowNode[], visited = new Set<string>()): number {
+    if (visited.has(nodeId)) return 0;
+    visited.add(nodeId);
+    const node = nodes.find(n => n.id === nodeId);
+    if (!node || !node.depends_on?.length) return 0;
+    return 1 + Math.max(...node.depends_on.map(d => this._nodeDepth(d.node_id, nodes, visited)));
+  }
+
+  selectNode(id: string) {
+    this.selectedNodeId.set(this.selectedNodeId() === id ? null : id);
+  }
+
+  addNode(type: string) {
+    const wf = this.workflow();
+    if (!wf) return;
+    const id = `${type}_${Date.now()}`;
+    const newNode: WorkflowNode = {
+      id, type, label: type, config: {}, depends_on: [],
+      position: { x: 100 + Math.random() * 300, y: 100 + Math.random() * 200 },
+    };
+    this.nodePositions.set(id, newNode.position!);
+    this.workflow.set({
+      ...wf,
+      definition: { ...wf.definition, nodes: [...wf.definition.nodes, newNode] },
+    });
+  }
+
+  // ── Drag ────────────────────────────────────────────────────────────────────
+  startDrag(event: MouseEvent, nodeId: string) {
+    event.stopPropagation();
+    this.draggingNodeId = nodeId;
+    const pos = this.nodePositions.get(nodeId) ?? { x: 0, y: 0 };
+    this.dragStart = { x: event.clientX / this.zoom - pos.x, y: event.clientY / this.zoom - pos.y };
+  }
+
+  onSvgMouseDown(event: MouseEvent) {
+    if (!this.draggingNodeId) {
+      this.isPanning = true;
+      this.panStart = { x: event.clientX - this.panX, y: event.clientY - this.panY };
+    }
+  }
+
+  onSvgMouseMove(event: MouseEvent) {
+    if (this.draggingNodeId) {
+      const x = event.clientX / this.zoom - this.dragStart.x;
+      const y = event.clientY / this.zoom - this.dragStart.y;
+      this.nodePositions.set(this.draggingNodeId, { x, y });
+      // Trigger recompute
+      const wf = this.workflow();
+      if (wf) this.workflow.set({ ...wf });
+    } else if (this.isPanning) {
+      this.panX = event.clientX - this.panStart.x;
+      this.panY = event.clientY - this.panStart.y;
+    }
+  }
+
+  onSvgMouseUp(_event: MouseEvent) {
+    this.draggingNodeId = null;
+    this.isPanning = false;
+  }
+
+  resetView() { this.panX = 40; this.panY = 40; this.zoom = 1; }
+
+  saveYaml() {
+    this.api.updateWorkflow(this.ucId, this.wfId, { yaml_source: this.yamlSource }).subscribe({
+      next: wf => {
+        this.workflow.set(wf);
+        this.snack.open('Workflow sauvegardé ✓', '', { duration: 3000 });
+      },
+      error: e => this.snack.open(`Erreur: ${e.error?.detail ?? e.message}`, '', { duration: 5000 }),
+    });
+  }
+}

@@ -1,0 +1,99 @@
+version: "3.9"
+
+services:
+  # ─── Vector DB ──────────────────────────────────────────────────────────────
+  opensearch:
+    image: opensearchproject/opensearch:2.13.0
+    environment:
+      - discovery.type=single-node
+      - OPENSEARCH_INITIAL_ADMIN_PASSWORD=GenAI_Admin@2024
+      - plugins.security.disabled=false
+    ports:
+      - "9200:9200"
+      - "9600:9600"
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sk https://localhost:9200 -u admin:GenAI_Admin@2024 | grep -q opensearch"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  opensearch-dashboards:
+    image: opensearchproject/opensearch-dashboards:2.13.0
+    ports:
+      - "5601:5601"
+    environment:
+      - OPENSEARCH_HOSTS=["https://opensearch:9200"]
+      - OPENSEARCH_USERNAME=admin
+      - OPENSEARCH_PASSWORD=GenAI_Admin@2024
+    depends_on:
+      - opensearch
+
+  # ─── Relational DB ──────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: genai
+      POSTGRES_PASSWORD: genai_secret
+      POSTGRES_DB: genai_platform
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U genai -d genai_platform"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── Backend API ─────────────────────────────────────────────────────────────
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://genai:genai_secret@postgres:5432/genai_platform
+      OPENSEARCH_HOST: opensearch
+      OPENSEARCH_PORT: 9200
+      OPENSEARCH_USER: admin
+      OPENSEARCH_PASSWORD: GenAI_Admin@2024
+      SECRET_KEY: super-secret-jwt-key-change-in-prod
+      ENVIRONMENT: development
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # ─── Streamlit Prototype ─────────────────────────────────────────────────────
+  streamlit:
+    build: ./streamlit_app
+    ports:
+      - "8501:8501"
+    environment:
+      API_BASE_URL: http://backend:8000
+    depends_on:
+      - backend
+    volumes:
+      - ./streamlit_app:/app
+    command: streamlit run app.py --server.port 8501 --server.address 0.0.0.0
+
+  # ─── Angular Frontend ────────────────────────────────────────────────────────
+  angular:
+    build:
+      context: ./angular
+      dockerfile: Dockerfile.dev
+    ports:
+      - "4200:4200"
+    environment:
+      - API_URL=http://localhost:8000
+    depends_on:
+      - backend
+    volumes:
+      - ./angular/src:/app/src
+
+volumes:
+  opensearch_data:
+  postgres_data:

@@ -1,0 +1,146 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Example: Advanced RAG Workflow with conditional branching
+#
+# Flow:
+#   input → query_expansion → retriever → reranker ─┬→ llm_answer   (if docs found)
+#                                                    └→ fallback_llm (if no docs)
+# ─────────────────────────────────────────────────────────────────────────────
+
+name: "Advanced RAG with Fallback"
+description: "RAG pipeline with query expansion, hybrid search, reranking, and fallback."
+version: "1.0.0"
+
+global_config:
+  default_llm_provider: anthropic
+  default_model: claude-sonnet-4-6
+
+nodes:
+  # ── Step 1: Receive user input ────────────────────────────────────────────
+  - id: input
+    type: input
+    label: "User Input"
+    config: {}
+
+  # ── Step 2: Expand the query ──────────────────────────────────────────────
+  - id: query_expansion
+    type: query_expansion
+    label: "Query Expansion"
+    config:
+      provider: anthropic
+      model: claude-3-haiku-20240307
+      num_variants: 3
+    depends_on:
+      - node_id: input
+        conditions: []       # no conditions → runs as long as input ran
+
+  # ── Step 3: Retrieve documents ────────────────────────────────────────────
+  - id: retriever
+    type: retriever
+    label: "OpenSearch Retrieval"
+    config:
+      index: knowledge_base
+      top_k: 10
+      search_type: hybrid
+    depends_on:
+      - node_id: query_expansion
+        conditions:
+          - node_id: query_expansion
+            field: status
+            operator: eq
+            value: success
+        condition_logic: AND
+
+  # ── Step 4: Rerank ────────────────────────────────────────────────────────
+  - id: reranker
+    type: reranker
+    label: "Reranker"
+    config:
+      top_k: 5
+    depends_on:
+      - node_id: retriever
+        conditions:
+          - node_id: retriever
+            field: status
+            operator: eq
+            value: success
+        condition_logic: AND
+
+  # ── Step 5a: Generate answer when documents found ─────────────────────────
+  - id: llm_answer
+    type: llm
+    label: "Answer Generation"
+    config:
+      provider: anthropic
+      model: claude-sonnet-4-6
+      max_tokens: 1500
+      temperature: 0.0
+      system_prompt: >
+        You are a helpful assistant. Answer the user's question using ONLY the
+        provided context. If you cannot answer from the context, say so clearly.
+      prompt_template: |
+        Context:
+        {% for doc in _node_results.reranker.output.documents %}
+        [{{ loop.index }}] {{ doc.text }}
+        {% endfor %}
+
+        Question: {{ query }}
+
+        Answer:
+    depends_on:
+      - node_id: reranker
+        conditions:
+          - node_id: reranker
+            field: output.count
+            operator: gt
+            value: 0
+        condition_logic: AND
+
+  # ── Step 5b: Fallback when no documents ───────────────────────────────────
+  - id: fallback_llm
+    type: llm
+    label: "Fallback LLM (no context)"
+    config:
+      provider: anthropic
+      model: claude-3-haiku-20240307
+      max_tokens: 500
+      temperature: 0.3
+      system_prompt: "You are a helpful assistant. Answer from your knowledge."
+      prompt_template: "{{ query }}"
+    depends_on:
+      - node_id: reranker
+        conditions:
+          - node_id: reranker
+            field: output.count
+            operator: length_eq
+            value: 0
+        condition_logic: AND
+
+  # ── Step 6: Final output ──────────────────────────────────────────────────
+  - id: output
+    type: output
+    label: "Final Output"
+    config: {}
+    depends_on:
+      - node_id: llm_answer
+        conditions: []
+      - node_id: fallback_llm
+        conditions: []
+    condition_logic: OR    # output runs if EITHER branch produced a result
+
+edges:
+  - from: input
+    to: query_expansion
+  - from: query_expansion
+    to: retriever
+  - from: retriever
+    to: reranker
+  - from: reranker
+    to: llm_answer
+    label: "docs found"
+  - from: reranker
+    to: fallback_llm
+    label: "no docs"
+  - from: llm_answer
+    to: output
+  - from: fallback_llm
+    to: output

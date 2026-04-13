@@ -1,0 +1,72 @@
+@use '@angular/material' as mat;
+
+$primary: mat.define-palette(mat.$indigo-palette, 600);
+$accent:  mat.define-palette(mat.$purple-palette, A200);
+$warn:    mat.define-palette(mat.$red-palette);
+
+$theme: mat.define-dark-theme((
+  color: (primary: $primary, accent: $accent, warn: $warn),
+  typography: mat.define-typography-config(),
+  density: 0,
+));
+
+@include mat.all-component-themes($theme);
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  font-family: Roboto, "Helvetica Neue", sans-serif;
+  background-color: #121212;
+  color: #e0e0e0;
+}
+
+.page-container {
+  padding: 24px;
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+.stat-card {
+  mat-card-content {
+    font-size: 2rem;
+    font-weight: 500;
+    color: #7c4dff;
+  }
+}
+
+.node-chip {
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+// Node type color classes
+.node-llm             { background: #9C27B0; }
+.node-retriever       { background: #FF9800; }
+.node-query_expansion { background: #00BCD4; }
+.node-reranker        { background: #795548; }
+.node-prompt          { background: #607D8B; }
+.node-transform       { background: #009688; }
+.node-http            { background: #F44336; }
+.node-condition       { background: #FFC107; color: #000; }
+.node-input           { background: #4CAF50; }
+.node-output          { background: #2196F3; }
+
+.monospace { font-family: "Courier New", monospace; font-size: 0.85rem; }
+
+.status-chip {
+  &.success  { background: #2e7d32; }
+  &.failed   { background: #c62828; }
+  &.running  { background: #1565c0; }
+  &.pending  { background: #424242; }
+  &.skipped  { background: #546e7a; }
+}
