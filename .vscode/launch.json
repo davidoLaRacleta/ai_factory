@@ -44,6 +44,25 @@
       "console": "integratedTerminal"
     },
     {
+      "name": "🎨 Streamlit",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "${workspaceFolder}/streamlit_app/.venv/bin/python",
+      "module": "streamlit",
+      "args": [
+        "run", "app.py",
+        "--server.port", "8501",
+        "--server.address", "localhost",
+        "--server.runOnSave", "true"
+      ],
+      "cwd": "${workspaceFolder}/streamlit_app",
+      "env": {
+        "API_BASE_URL": "http://localhost:8000"
+      },
+      "console": "integratedTerminal",
+      "consoleName": "Streamlit"
+    },
+    {
       "name": "🧩 API pytest",
       "type": "debugpy",
       "request": "launch",
