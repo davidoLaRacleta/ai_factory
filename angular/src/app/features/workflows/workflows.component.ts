@@ -10,9 +10,12 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { MatExpansionModule } from '@angular/material/expansion';
 import { MatTabsModule } from '@angular/material/tabs';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiService } from '../../core/api.service';
 import { Workflow } from '../../core/models';
+import { environment } from '../../../environments/environment';
 
 @Component({
   selector: 'app-workflows',
@@ -21,11 +24,12 @@ import { Workflow } from '../../core/models';
     CommonModule, RouterLink, FormsModule,
     MatCardModule, MatButtonModule, MatIconModule, MatDialogModule,
     MatFormFieldModule, MatInputModule, MatChipsModule, MatSnackBarModule, MatTabsModule,
+    MatExpansionModule, MatTooltipModule,
   ],
   template: `
     <div class="page-container">
       <div style="display:flex; align-items:center; gap:12px; margin-bottom:24px">
-        <button mat-icon-button routerLink="/use-cases"><mat-icon>arrow_back</mat-icon></button>
+        <button mat-icon-button routerLink="/use-cases" style="color:#fff"><mat-icon>arrow_back</mat-icon></button>
         <h1 style="margin:0">Workflows — {{ ucId }}</h1>
         <span style="flex:1"></span>
         <button mat-raised-button color="primary" (click)="showCreate.set(true)">
@@ -60,7 +64,7 @@ import { Workflow } from '../../core/models';
       }
 
       <!-- Workflow list -->
-      <div class="card-grid">
+      <div class="card-grid" style="grid-template-columns: repeat(2, 1fr)">
         @for (wf of workflows(); track wf.id) {
           <mat-card>
             <mat-card-header>
@@ -76,6 +80,42 @@ import { Workflow } from '../../core/models';
                 {{ wf.definition.nodes.length || 0 }} noeuds ·
                 {{ wf.definition.edges.length || 0 }} connexions
               </p>
+
+              <!-- API snippet -->
+              <mat-expansion-panel style="background:#0d0d1a; margin-top:12px" hideToggle>
+                <mat-expansion-panel-header style="padding:8px 12px">
+                  <mat-panel-title style="color:#7c4dff; font-size:0.8rem; font-weight:600; display:flex; align-items:center; gap:6px">
+                    <mat-icon style="font-size:14px; width:14px; height:14px; line-height:14px">api</mat-icon>
+                    API
+                    <span matTooltip="Copier l'URL"
+                      (click)="copy(endpointUrl(wf.id)); $event.stopPropagation()"
+                      style="display:inline-flex; align-items:center; cursor:pointer; color:#7c4dff; opacity:0.7"
+                      onmouseenter="this.style.opacity='1'" onmouseleave="this.style.opacity='0.7'">
+                      <mat-icon style="font-size:14px; width:14px; height:14px; line-height:14px">content_copy</mat-icon>
+                    </span>
+                  </mat-panel-title>
+                  <mat-panel-description style="color:#666; font-size:0.75rem; justify-content:flex-end">
+                    Cliquez pour voir
+                  </mat-panel-description>
+                </mat-expansion-panel-header>
+
+                <div style="padding:8px 4px; font-size:0.72rem">
+                  <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px">
+                    <span style="color:#7c4dff; font-weight:600">POST</span>
+                    <code style="color:#cdd6f4; word-break:break-all; flex:1">{{ endpointUrl(wf.id) }}</code>
+                    <button mat-icon-button style="width:24px; height:24px; flex-shrink:0"
+                      matTooltip="Copier l'URL" (click)="copy(endpointUrl(wf.id))">
+                      <mat-icon style="font-size:14px; width:14px; height:14px">content_copy</mat-icon>
+                    </button>
+                  </div>
+                  <pre style="margin:0; color:#888; white-space:pre-wrap; background:#0a0a14; padding:8px; border-radius:4px">{{ curlSnippet(wf.id) }}</pre>
+                  <button mat-button style="font-size:0.7rem; padding:0; margin-top:6px; color:#7c4dff"
+                    (click)="copy(curlSnippet(wf.id))">
+                    <mat-icon style="font-size:13px; vertical-align:middle">content_copy</mat-icon>
+                    Copier le curl
+                  </button>
+                </div>
+              </mat-expansion-panel>
             </mat-card-content>
             <mat-card-actions>
               <a mat-button [routerLink]="['/use-cases', ucId, 'workflows', wf.id]" color="primary">
@@ -110,6 +150,19 @@ export class WorkflowsComponent implements OnInit {
   newName = '';
   newDesc = '';
   newYaml = '';
+
+  endpointUrl(wfId: string): string {
+    return `${environment.apiUrl}/use-cases/${this.ucId}/workflows/${wfId}/executions/`;
+  }
+
+  curlSnippet(wfId: string): string {
+    return `curl -X POST "${this.endpointUrl(wfId)}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"inputs": {"query": "..."} }'`;
+  }
+
+  copy(text: string) {
+    navigator.clipboard.writeText(text);
+    this.snack.open('Copié ✓', '', { duration: 2000 });
+  }
 
   ngOnInit() {
     this.ucId = this.route.snapshot.paramMap.get('id')!;

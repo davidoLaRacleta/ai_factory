@@ -12,6 +12,7 @@ import { MatChipsModule } from '@angular/material/chips';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatSelectModule } from '@angular/material/select';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiService } from '../../core/api.service';
 import { UseCase } from '../../core/models';
 
@@ -22,7 +23,7 @@ import { UseCase } from '../../core/models';
     CommonModule, RouterLink, ReactiveFormsModule,
     MatCardModule, MatButtonModule, MatIconModule, MatDialogModule,
     MatFormFieldModule, MatInputModule, MatChipsModule, MatMenuModule,
-    MatSnackBarModule, MatSelectModule,
+    MatSnackBarModule, MatSelectModule, MatTooltipModule,
   ],
   template: `
     <div class="page-container">
@@ -109,7 +110,11 @@ import { UseCase } from '../../core/models';
                 {{ uc.status }}
               </span>
               <span style="flex:1"></span>
-              <span style="color:#666; font-size:0.75rem">{{ uc.created_at | slice:0:10 }}</span>
+              <a mat-icon-button [routerLink]="['/use-cases', uc.id, 'workflows']"
+                matTooltip="Workflows">
+                <mat-icon>account_tree</mat-icon>
+              </a>
+              <span style="color:#666; font-size:0.75rem; margin-right:8px">{{ uc.created_at | slice:0:10 }}</span>
             </mat-card-actions>
           </mat-card>
         } @empty {

@@ -59,7 +59,7 @@ type NodeTypeStr = NodeTypeTuple[number]['type'];
     <div class="page-container">
       <!-- Header -->
       <div style="display:flex; align-items:center; gap:12px; margin-bottom:20px">
-        <button mat-icon-button [routerLink]="['/use-cases', ucId, 'workflows']">
+        <button mat-icon-button [routerLink]="['/use-cases', ucId, 'workflows']" style="color:#fff">
           <mat-icon>arrow_back</mat-icon>
         </button>
         <h1 style="margin:0">{{ workflow()?.name || 'Workflow Editor' }}</h1>

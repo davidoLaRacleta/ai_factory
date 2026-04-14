@@ -25,7 +25,7 @@ import { Execution, NodeLog } from '../../core/models';
   template: `
     <div class="page-container">
       <div style="display:flex; align-items:center; gap:12px; margin-bottom:24px">
-        <button mat-icon-button [routerLink]="['/use-cases', ucId, 'workflows']">
+        <button mat-icon-button [routerLink]="['/use-cases', ucId, 'workflows']" style="color:#fff">
           <mat-icon>arrow_back</mat-icon>
         </button>
         <h1 style="margin:0">Exécutions</h1>
