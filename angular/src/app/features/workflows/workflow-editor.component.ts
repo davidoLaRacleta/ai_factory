@@ -26,9 +26,11 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatExpansionModule } from '@angular/material/expansion';
 import { MatChipsModule } from '@angular/material/chips';
+import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import * as jsyaml from 'js-yaml';
 import { ApiService } from '../../core/api.service';
 import { Workflow, WorkflowNode } from '../../core/models';
+import { NodeDocDialogComponent } from '../docs/node-doc-dialog.component';
 
 // Node type metadata
 const NODE_TYPES = [
@@ -53,17 +55,60 @@ const NODE_TYPES = [
     CommonModule, RouterLink, ReactiveFormsModule, FormsModule,
     MatCardModule, MatButtonModule, MatIconModule, MatTabsModule,
     MatFormFieldModule, MatInputModule, MatSnackBarModule, MatSelectModule,
-    MatTooltipModule, MatExpansionModule, MatChipsModule,
+    MatTooltipModule, MatExpansionModule, MatChipsModule, MatDialogModule,
   ],
   template: `
     <div class="page-container">
       <!-- Header -->
-      <div style="display:flex; align-items:center; gap:12px; margin-bottom:20px">
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:20px; flex-wrap:wrap">
         <button mat-icon-button [routerLink]="['/use-cases', ucId, 'workflows']" style="color:#fff">
           <mat-icon>arrow_back</mat-icon>
         </button>
-        <h1 style="margin:0">{{ workflow()?.name || 'Workflow Editor' }}</h1>
-        <span style="flex:1"></span>
+
+        @if (editingMeta()) {
+          <!-- Inline edit form -->
+          <div style="display:flex; align-items:center; gap:8px; flex:1; min-width:0">
+            <mat-form-field style="flex:1; max-width:260px; --mdc-outlined-text-field-outline-color:#fff;
+                --mdc-outlined-text-field-hover-outline-color:#fff;
+                --mdc-outlined-text-field-focus-outline-color:#fff"
+              appearance="outline" subscriptSizing="dynamic">
+              <mat-label style="color:#aaa">Nom</mat-label>
+              <input matInput [(ngModel)]="editName" style="color:#fff"
+                (keydown.enter)="confirmMeta()" (keydown.escape)="editingMeta.set(false)">
+            </mat-form-field>
+            <mat-form-field style="flex:1; max-width:340px; --mdc-outlined-text-field-outline-color:#fff;
+                --mdc-outlined-text-field-hover-outline-color:#fff;
+                --mdc-outlined-text-field-focus-outline-color:#fff"
+              appearance="outline" subscriptSizing="dynamic">
+              <mat-label style="color:#aaa">Description</mat-label>
+              <input matInput [(ngModel)]="editDesc" style="color:#fff"
+                (keydown.enter)="confirmMeta()" (keydown.escape)="editingMeta.set(false)">
+            </mat-form-field>
+            <button mat-icon-button (click)="confirmMeta()" matTooltip="Confirmer" style="color:#4caf50">
+              <mat-icon>check</mat-icon>
+            </button>
+            <button mat-icon-button (click)="editingMeta.set(false)" matTooltip="Annuler" style="color:#aaa">
+              <mat-icon>close</mat-icon>
+            </button>
+          </div>
+        } @else {
+          <!-- Read-only title -->
+          <div style="display:flex; align-items:baseline; gap:8px; flex:1; min-width:0; overflow:hidden">
+            <h1 style="margin:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">
+              {{ workflow()?.name || 'Workflow Editor' }}
+            </h1>
+            @if (workflow()?.description) {
+              <span style="color:#888; font-size:0.85rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">
+                {{ workflow()!.description }}
+              </span>
+            }
+            <button mat-icon-button (click)="startEditMeta()" matTooltip="Modifier le nom / la description"
+              style="color:#fff; flex-shrink:0">
+              <mat-icon style="font-size:18px; width:18px; height:18px">edit</mat-icon>
+            </button>
+          </div>
+        }
+
         <a mat-icon-button href="/docs" target="_blank" rel="noopener"
           matTooltip="Documentation des noeuds" style="color:#aaa">
           <mat-icon>menu_book</mat-icon>
@@ -243,7 +288,17 @@ const NODE_TYPES = [
             </button>
           </div>
 
-          <p style="color:#aaa; font-size:0.8rem">Type: <code style="color:#cdd6f4">{{ selectedNodeDef()!.type }}</code></p>
+          <div style="display:flex; align-items:center; gap:8px; margin-bottom:12px">
+            <code style="color:#cdd6f4; font-size:0.8rem">{{ selectedNodeDef()!.type }}</code>
+            <span style="flex:1"></span>
+            <button mat-stroked-button style="font-size:0.75rem; height:28px; line-height:28px;
+                    color:#7c4dff; border-color:#7c4dff; padding:0 10px"
+              (click)="openNodeDocs(selectedNodeDef()!.type)"
+              matTooltip="Voir la documentation de ce noeud">
+              <mat-icon style="font-size:14px; width:14px; height:14px; margin-right:4px; vertical-align:middle">menu_book</mat-icon>
+              Docs
+            </button>
+          </div>
 
           <!-- Dependencies / conditions -->
           @if (selectedNodeDef()!.depends_on.length) {
@@ -277,6 +332,7 @@ export class WorkflowEditorComponent implements OnInit {
   private readonly api = inject(ApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly snack = inject(MatSnackBar);
+  private readonly dialog = inject(MatDialog);
 
   @ViewChild('svgCanvas') svgCanvas!: ElementRef<SVGElement>;
 
@@ -303,6 +359,11 @@ export class WorkflowEditorComponent implements OnInit {
   // Edge creation state
   connectingFrom = signal<string | null>(null);
   pendingLine = signal<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+
+  // Metadata editing
+  editingMeta = signal(false);
+  editName = '';
+  editDesc = '';
 
   selectedNodeDef = computed(() => {
     const nid = this.selectedNodeId();
@@ -358,7 +419,7 @@ export class WorkflowEditorComponent implements OnInit {
     });
   }
 
-  private _autoPos(node: WorkflowNode, index: number, allNodes: WorkflowNode[]) {
+  private _autoPos(node: WorkflowNode, _index: number, allNodes: WorkflowNode[]) {
     // Simple left-to-right layout based on dependency depth
     const depth = this._nodeDepth(node.id, allNodes);
     const sameDepth = allNodes.filter((_, i) => this._nodeDepth(allNodes[i].id, allNodes) === depth);
@@ -499,6 +560,36 @@ export class WorkflowEditorComponent implements OnInit {
     if (!wf) return;
     this.yamlSource = jsyaml.dump(wf.definition, { indent: 2, lineWidth: -1 });
     this.yamlError.set(null);
+  }
+
+  startEditMeta() {
+    const wf = this.workflow();
+    this.editName = wf?.name ?? '';
+    this.editDesc = wf?.description ?? '';
+    this.editingMeta.set(true);
+  }
+
+  confirmMeta() {
+    const name = this.editName.trim();
+    if (!name) return;
+    this.api.updateWorkflow(this.ucId, this.wfId, { name, description: this.editDesc.trim() || undefined })
+      .subscribe({
+        next: wf => {
+          this.workflow.set(wf);
+          this.editingMeta.set(false);
+          this.snack.open('Workflow mis à jour ✓', '', { duration: 3000 });
+        },
+        error: e => this.snack.open(`Erreur: ${e.error?.detail ?? e.message}`, '', { duration: 5000 }),
+      });
+  }
+
+  openNodeDocs(nodeType: string) {
+    this.dialog.open(NodeDocDialogComponent, {
+      data: nodeType,
+      width: '680px',
+      maxHeight: '80vh',
+      panelClass: 'dark-dialog',
+    });
   }
 
   resetView() { this.panX = 40; this.panY = 40; this.zoom = 1; }
