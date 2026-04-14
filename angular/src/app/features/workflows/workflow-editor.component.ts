@@ -64,7 +64,7 @@ type NodeTypeStr = NodeTypeTuple[number]['type'];
         </button>
         <h1 style="margin:0">{{ workflow()?.name || 'Workflow Editor' }}</h1>
         <span style="flex:1"></span>
-        <button mat-stroked-button (click)="saveYaml()">
+        <button mat-stroked-button (click)="saveYaml()" style="color:#e0e0e0; border-color:#e0e0e0">
           <mat-icon>save</mat-icon> Sauvegarder
         </button>
         <button mat-raised-button color="primary" [routerLink]="['/use-cases', ucId, 'workflows', wfId, 'executions']">
@@ -194,28 +194,28 @@ type NodeTypeStr = NodeTypeTuple[number]['type'];
       @if (selectedNodeId() && selectedNodeDef()) {
         <div style="position:fixed; right:0; top:64px; bottom:0; width:320px;
                     background:#1a1a2e; border-left:1px solid #333; padding:16px;
-                    overflow-y:auto; z-index:100">
+                    overflow-y:auto; z-index:100; color:#e0e0e0">
           <div style="display:flex; align-items:center; margin-bottom:16px">
-            <h3 style="margin:0; flex:1">{{ selectedNodeDef()!.label || selectedNodeId() }}</h3>
-            <button mat-icon-button (click)="selectedNodeId.set(null)">
+            <h3 style="margin:0; flex:1; color:#fff">{{ selectedNodeDef()!.label || selectedNodeId() }}</h3>
+            <button mat-icon-button (click)="selectedNodeId.set(null)" style="color:#e0e0e0">
               <mat-icon>close</mat-icon>
             </button>
           </div>
 
-          <p style="color:#888; font-size:0.8rem">Type: <code>{{ selectedNodeDef()!.type }}</code></p>
+          <p style="color:#aaa; font-size:0.8rem">Type: <code style="color:#cdd6f4">{{ selectedNodeDef()!.type }}</code></p>
 
           <!-- Dependencies / conditions -->
           @if (selectedNodeDef()!.depends_on.length) {
-            <h4>Dépendances</h4>
+            <h4 style="color:#fff">Dépendances</h4>
             @for (dep of selectedNodeDef()!.depends_on; track dep.node_id) {
-              <mat-expansion-panel>
+              <mat-expansion-panel style="background:#0d0d1a">
                 <mat-expansion-panel-header>
-                  <mat-panel-title>{{ dep.node_id }}</mat-panel-title>
-                  <mat-panel-description>{{ dep.condition_logic }}</mat-panel-description>
+                  <mat-panel-title style="color:#e0e0e0">{{ dep.node_id }}</mat-panel-title>
+                  <mat-panel-description style="color:#aaa">{{ dep.condition_logic }}</mat-panel-description>
                 </mat-expansion-panel-header>
                 @for (cond of dep.conditions; track cond.field) {
-                  <div style="background:#0d0d1a; padding:8px; border-radius:4px; margin:4px 0; font-size:0.8rem">
-                    <code>{{ cond.field }} {{ cond.operator }} {{ cond.value }}</code>
+                  <div style="background:#1a1a2e; padding:8px; border-radius:4px; margin:4px 0; font-size:0.8rem">
+                    <code style="color:#cdd6f4">{{ cond.field }} {{ cond.operator }} {{ cond.value }}</code>
                   </div>
                 }
               </mat-expansion-panel>
@@ -223,8 +223,8 @@ type NodeTypeStr = NodeTypeTuple[number]['type'];
           }
 
           <!-- Config -->
-          <h4>Configuration</h4>
-          <pre style="background:#0d0d1a; padding:12px; border-radius:4px; font-size:0.75rem; overflow:auto; white-space:pre-wrap">{{
+          <h4 style="color:#fff">Configuration</h4>
+          <pre style="background:#0d0d1a; color:#cdd6f4; padding:12px; border-radius:4px; font-size:0.75rem; overflow:auto; white-space:pre-wrap">{{
             selectedNodeDef()!.config | json
           }}</pre>
         </div>
