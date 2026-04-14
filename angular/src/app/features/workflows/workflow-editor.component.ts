@@ -64,6 +64,10 @@ const NODE_TYPES = [
         </button>
         <h1 style="margin:0">{{ workflow()?.name || 'Workflow Editor' }}</h1>
         <span style="flex:1"></span>
+        <a mat-icon-button href="/docs" target="_blank" rel="noopener"
+          matTooltip="Documentation des noeuds" style="color:#aaa">
+          <mat-icon>menu_book</mat-icon>
+        </a>
         <button mat-stroked-button (click)="saveYaml()" style="color:#e0e0e0; border-color:#e0e0e0">
           <mat-icon>save</mat-icon> Sauvegarder
         </button>
@@ -310,8 +314,8 @@ export class WorkflowEditorComponent implements OnInit {
   graphNodes = computed(() => {
     const wf = this.workflow();
     if (!wf) return [];
-    return wf.definition.nodes.map((n, i) => {
-      const pos = this.nodePositions.get(n.id) ?? this._autoPos(n, i, wf.definition.nodes);
+    return wf.definition.nodes.map((n, _i) => {
+      const pos = this.nodePositions.get(n.id) ?? this._autoPos(n, _i, wf.definition.nodes);
       const meta = NODE_TYPES.find(t => t.type === n.type) ?? { color: '#607D8B', icon: 'help' };
       return {
         id: n.id,

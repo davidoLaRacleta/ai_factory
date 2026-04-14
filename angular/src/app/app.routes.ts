@@ -30,4 +30,8 @@ export const routes: Routes = [
     path: 'monitoring',
     loadComponent: () => import('./features/monitoring/dashboard.component').then(m => m.DashboardComponent),
   },
+  {
+    path: 'docs',
+    loadComponent: () => import('./features/docs/docs.component').then(m => m.DocsComponent),
+  },
 ];

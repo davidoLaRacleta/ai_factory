@@ -38,6 +38,10 @@ import { MatButtonModule } from '@angular/material/button';
             <mat-icon matListItemIcon>edit_note</mat-icon>
             <span class="white" matListItemTitle>Prompts</span>
           </a>
+          <a mat-list-item class="menu_option" routerLink="/docs" routerLinkActive="active-nav">
+            <mat-icon matListItemIcon>menu_book</mat-icon>
+            <span class="white" matListItemTitle>Documentation</span>
+          </a>
         </mat-nav-list>
       </mat-sidenav>
 
