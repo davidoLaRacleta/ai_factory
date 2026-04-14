@@ -12,8 +12,8 @@ import {
   Component, OnInit, inject, signal, computed, ElementRef, ViewChild
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { ReactiveFormsModule, FormBuilder } from '@angular/forms';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ReactiveFormsModule } from '@angular/forms';
 import { FormsModule } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
 import { MatButtonModule } from '@angular/material/button';
@@ -44,8 +44,7 @@ const NODE_TYPES = [
   { type: 'condition',       color: '#FFC107', icon: 'call_split' },
 ] as const;
 
-type NodeTypeTuple = typeof NODE_TYPES;
-type NodeTypeStr = NodeTypeTuple[number]['type'];
+
 
 @Component({
   selector: 'app-workflow-editor',
@@ -146,25 +145,44 @@ type NodeTypeStr = NodeTypeTuple[number]['type'];
                 <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
                   <path d="M0,0 L0,6 L8,3 z" fill="#666"/>
                 </marker>
+                <marker id="arrow-pending" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                  <path d="M0,0 L0,6 L8,3 z" fill="#7c4dff"/>
+                </marker>
               </defs>
 
               <g [attr.transform]="'translate(' + panX + ',' + panY + ') scale(' + zoom + ')'">
                 <!-- Edges -->
                 @for (edge of graphEdges(); track edge.key) {
-                  <g>
+                  <g style="cursor:pointer" (click)="deleteEdge(edge.from, edge.to)">
                     <path [attr.d]="edge.path" fill="none" stroke="#555" stroke-width="2"
                       marker-end="url(#arrow)"/>
+                    <!-- Wider invisible hit area -->
+                    <path [attr.d]="edge.path" fill="none" stroke="transparent" stroke-width="12"/>
                     @if (edge.label) {
                       <text [attr.x]="edge.midX" [attr.y]="edge.midY - 6"
                         fill="#888" font-size="10" text-anchor="middle">{{ edge.label }}</text>
                     }
+                    <!-- Delete hint on hover -->
+                    <circle [attr.cx]="edge.midX" [attr.cy]="edge.midY" r="7"
+                      fill="#1a1a2e" stroke="#f44336" stroke-width="1.5" opacity="0.85"/>
+                    <text [attr.x]="edge.midX" [attr.y]="edge.midY + 4"
+                      text-anchor="middle" fill="#f44336" font-size="10" font-weight="bold">×</text>
                   </g>
+                }
+
+                <!-- Pending connection line -->
+                @if (pendingLine()) {
+                  <line
+                    [attr.x1]="pendingLine()!.x1" [attr.y1]="pendingLine()!.y1"
+                    [attr.x2]="pendingLine()!.x2" [attr.y2]="pendingLine()!.y2"
+                    stroke="#7c4dff" stroke-width="2" stroke-dasharray="6,3"
+                    marker-end="url(#arrow-pending)" pointer-events="none"/>
                 }
 
                 <!-- Nodes -->
                 @for (node of graphNodes(); track node.id) {
                   <g [attr.transform]="'translate(' + node.x + ',' + node.y + ')'"
-                    style="cursor:pointer"
+                    [style.cursor]="connectingFrom() ? 'crosshair' : 'pointer'"
                     (mousedown)="startDrag($event, node.id)"
                     (click)="selectNode(node.id)">
 
@@ -175,7 +193,7 @@ type NodeTypeStr = NodeTypeTuple[number]['type'];
                     <!-- Node box -->
                     <rect x="-62" y="-22" width="124" height="54" rx="8"
                       [attr.fill]="node.color"
-                      [attr.stroke]="selectedNodeId() === node.id ? '#fff' : 'transparent'"
+                      [attr.stroke]="selectedNodeId() === node.id ? '#fff' : connectingFrom() === node.id ? '#7c4dff' : 'transparent'"
                       stroke-width="2"/>
 
                     <!-- Icon area -->
@@ -195,6 +213,12 @@ type NodeTypeStr = NodeTypeTuple[number]['type'];
                       <text x="58" y="-14" text-anchor="middle" fill="#000"
                         font-size="10" font-weight="bold">!</text>
                     }
+
+                    <!-- Output port -->
+                    <circle cx="0" cy="33" r="6"
+                      [attr.fill]="connectingFrom() === node.id ? '#7c4dff' : '#fff'"
+                      opacity="0.9" style="cursor:crosshair"
+                      (click)="startConnect($event, node.id)"/>
                   </g>
                 }
               </g>
@@ -272,6 +296,10 @@ export class WorkflowEditorComponent implements OnInit {
   private dragStart = { x: 0, y: 0 };
   private nodePositions = new Map<string, { x: number; y: number }>();
 
+  // Edge creation state
+  connectingFrom = signal<string | null>(null);
+  pendingLine = signal<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+
   selectedNodeDef = computed(() => {
     const nid = this.selectedNodeId();
     const wf = this.workflow();
@@ -309,8 +337,8 @@ export class WorkflowEditorComponent implements OnInit {
       const midX = (src.x + dst.x) / 2;
       const midY = (src.y + dst.y) / 2;
       const path = `M${src.x},${src.y + 16} C${src.x},${midY} ${dst.x},${midY} ${dst.x},${dst.y - 22}`;
-      return { key: `${e.from}-${e.to}`, path, midX, midY, label: e.label };
-    }).filter(Boolean) as { key: string; path: string; midX: number; midY: number; label?: string }[];
+      return { key: `${e.from}-${e.to}`, from: e.from, to: e.to, path, midX, midY, label: e.label };
+    }).filter(Boolean) as { key: string; from: string; to: string; path: string; midX: number; midY: number; label?: string }[];
   });
 
   ngOnInit() {
@@ -343,7 +371,49 @@ export class WorkflowEditorComponent implements OnInit {
   }
 
   selectNode(id: string) {
+    const from = this.connectingFrom();
+    if (from) {
+      if (from !== id) this.addEdge(from, id);
+      this.connectingFrom.set(null);
+      this.pendingLine.set(null);
+      return;
+    }
     this.selectedNodeId.set(this.selectedNodeId() === id ? null : id);
+  }
+
+  startConnect(event: MouseEvent, nodeId: string) {
+    event.stopPropagation();
+    const pos = this.nodePositions.get(nodeId) ?? { x: 0, y: 0 };
+    this.connectingFrom.set(nodeId);
+    this.pendingLine.set({ x1: pos.x, y1: pos.y + 33, x2: pos.x, y2: pos.y + 33 });
+  }
+
+  addEdge(from: string, to: string) {
+    const wf = this.workflow();
+    if (!wf) return;
+    const already = wf.definition.edges.some(e => e.from === from && e.to === to);
+    if (already) return;
+    this.workflow.set({
+      ...wf,
+      definition: {
+        ...wf.definition,
+        edges: [...wf.definition.edges, { from, to }],
+      },
+    });
+    this.syncYaml();
+  }
+
+  deleteEdge(from: string, to: string) {
+    const wf = this.workflow();
+    if (!wf) return;
+    this.workflow.set({
+      ...wf,
+      definition: {
+        ...wf.definition,
+        edges: wf.definition.edges.filter(e => !(e.from === from && e.to === to)),
+      },
+    });
+    this.syncYaml();
   }
 
   addNode(type: string) {
@@ -359,6 +429,7 @@ export class WorkflowEditorComponent implements OnInit {
       ...wf,
       definition: { ...wf.definition, nodes: [...wf.definition.nodes, newNode] },
     });
+    this.syncYaml();
   }
 
   // ── Drag ────────────────────────────────────────────────────────────────────
@@ -370,6 +441,12 @@ export class WorkflowEditorComponent implements OnInit {
   }
 
   onSvgMouseDown(event: MouseEvent) {
+    if (this.connectingFrom()) {
+      // Cancel connecting if clicking on empty canvas
+      this.connectingFrom.set(null);
+      this.pendingLine.set(null);
+      return;
+    }
     if (!this.draggingNodeId) {
       this.isPanning = true;
       this.panStart = { x: event.clientX - this.panX, y: event.clientY - this.panY };
@@ -377,7 +454,13 @@ export class WorkflowEditorComponent implements OnInit {
   }
 
   onSvgMouseMove(event: MouseEvent) {
-    if (this.draggingNodeId) {
+    if (this.connectingFrom()) {
+      const svgRect = this.svgCanvas.nativeElement.getBoundingClientRect();
+      const x2 = (event.clientX - svgRect.left - this.panX) / this.zoom;
+      const y2 = (event.clientY - svgRect.top - this.panY) / this.zoom;
+      const pl = this.pendingLine();
+      if (pl) this.pendingLine.set({ ...pl, x2, y2 });
+    } else if (this.draggingNodeId) {
       const x = event.clientX / this.zoom - this.dragStart.x;
       const y = event.clientY / this.zoom - this.dragStart.y;
       this.nodePositions.set(this.draggingNodeId, { x, y });
@@ -391,8 +474,27 @@ export class WorkflowEditorComponent implements OnInit {
   }
 
   onSvgMouseUp(_event: MouseEvent) {
+    if (this.draggingNodeId) {
+      // Write final position back into the definition, then sync YAML
+      const wf = this.workflow();
+      if (wf) {
+        const pos = this.nodePositions.get(this.draggingNodeId);
+        const nodes = wf.definition.nodes.map(n =>
+          n.id === this.draggingNodeId ? { ...n, position: pos } : n
+        );
+        this.workflow.set({ ...wf, definition: { ...wf.definition, nodes } });
+        this.syncYaml();
+      }
+    }
     this.draggingNodeId = null;
     this.isPanning = false;
+  }
+
+  private syncYaml() {
+    const wf = this.workflow();
+    if (!wf) return;
+    this.yamlSource = jsyaml.dump(wf.definition, { indent: 2, lineWidth: -1 });
+    this.yamlError.set(null);
   }
 
   resetView() { this.panX = 40; this.panY = 40; this.zoom = 1; }
