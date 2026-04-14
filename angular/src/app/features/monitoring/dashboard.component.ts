@@ -53,7 +53,7 @@ import { MonitoringDashboard } from '../../core/models';
           </mat-card>
           <mat-card class="stat-card">
             <mat-card-header><mat-card-subtitle>Coût total</mat-card-subtitle></mat-card-header>
-            <mat-card-content style="color:#7c4dff">${{ data()!.total_cost_usd | number:'1.4-4' }}</mat-card-content>
+            <mat-card-content style="color:#7c4dff">{{ '$' + (data()!.total_cost_usd | number:'1.4-4') }}</mat-card-content>
           </mat-card>
         </div>
 
@@ -106,7 +106,7 @@ import { MonitoringDashboard } from '../../core/models';
                     <td style="padding:10px 8px; text-align:right; color:#888">{{ uc.total_input_tokens | number }}</td>
                     <td style="padding:10px 8px; text-align:right; color:#888">{{ uc.total_output_tokens | number }}</td>
                     <td style="padding:10px 8px; text-align:right; color:#7c4dff; font-weight:500">
-                      ${{ uc.total_cost_usd | number:'1.4-4' }}
+                      {{ '$' + (uc.total_cost_usd | number:'1.4-4') }}
                     </td>
                   </tr>
                 }

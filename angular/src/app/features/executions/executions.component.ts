@@ -61,7 +61,7 @@ import { Execution } from '../../core/models';
 
       <!-- Latest result -->
       @if (latestExecution()) {
-        <mat-card style="margin-bottom:24px; border-left:4px solid {{statusColor(latestExecution()!.status)}}">
+        <mat-card [style]="'margin-bottom:24px; border-left:4px solid ' + statusColor(latestExecution()!.status)">
           <mat-card-header>
             <mat-card-title>
               {{ statusIcon(latestExecution()!.status) }} Dernière exécution — {{ latestExecution()!.status }}
@@ -79,7 +79,7 @@ import { Execution } from '../../core/models';
               </div>
               <div>
                 <div style="color:#888; font-size:0.75rem">Coût</div>
-                <div style="font-size:1.5rem">${{ latestExecution()!.total_cost_usd | number:'1.5-5' }}</div>
+                <div style="font-size:1.5rem">{{ '$' + (latestExecution()!.total_cost_usd | number:'1.5-5') }}</div>
               </div>
               <div>
                 <div style="color:#888; font-size:0.75rem">Durée</div>
@@ -126,7 +126,7 @@ import { Execution } from '../../core/models';
           <span style="flex:1"></span>
           <span style="color:#666; font-size:0.8rem">
             {{ ex.total_input_tokens + ex.total_output_tokens | number }} tokens ·
-            ${{ ex.total_cost_usd | number:'1.5-5' }}
+            {{ '$' + (ex.total_cost_usd | number:'1.5-5') }}
           </span>
           <span style="color:#555; font-size:0.75rem">{{ ex.created_at | slice:0:19 }}</span>
         </div>

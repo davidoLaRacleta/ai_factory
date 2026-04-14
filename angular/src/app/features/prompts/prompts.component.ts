@@ -51,7 +51,7 @@ import { Prompt } from '../../core/models';
               style="width:100%; height:200px; background:#1e1e2e; color:#cdd6f4;
                      border:1px solid #333; font-family:monospace; font-size:0.8rem;
                      padding:12px; resize:vertical; outline:none; border-radius:4px;"
-              placeholder="Contexte:\n{{ context }}\n\nQuestion: {{ query }}\n\nRéponse:"></textarea>
+              [placeholder]="templatePlaceholder"></textarea>
             <div style="display:flex; gap:8px; margin-top:12px">
               <button mat-raised-button color="primary" (click)="create()">Créer</button>
               <button mat-button (click)="showCreate.set(false)">Annuler</button>
@@ -111,7 +111,8 @@ export class PromptsComponent implements OnInit {
   newVars = '';
   newTemplate = '';
   testVars: Record<string, string> = {};
-  rendered: Record<string, string> = {};
+  rendered = signal<Record<string, string>>({});
+  readonly templatePlaceholder = 'Contexte:\n{{ context }}\n\nQuestion: {{ query }}\n\nRéponse:';
 
   ngOnInit() { this.load(); }
 
@@ -137,7 +138,7 @@ export class PromptsComponent implements OnInit {
     const vars: Record<string, string> = {};
     p.variables.forEach(v => { vars[v] = this.testVars[p.id + '_' + v] ?? ''; });
     this.api.renderPrompt(p.id, vars).subscribe(r => {
-      this.rendered = { ...this.rendered, [p.id]: r.rendered };
+      this.rendered.set({ ...this.rendered(), [p.id]: r.rendered });
     });
   }
 }

@@ -63,6 +63,22 @@
       "consoleName": "Streamlit"
     },
     {
+      "name": "🅰️ Angular",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://localhost:4200",
+      "webRoot": "${workspaceFolder}/angular/src",
+      "sourceMapPathOverrides": {
+        "webpack:/*": "${webRoot}/*",
+        "/./*": "${webRoot}/*",
+        "*": "*"
+      },
+      "preLaunchTask": "ng serve",
+      "presentation": {
+        "group": "angular"
+      }
+    },
+    {
       "name": "🧩 API pytest",
       "type": "debugpy",
       "request": "launch",
