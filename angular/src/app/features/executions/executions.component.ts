@@ -12,7 +12,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { interval, switchMap, takeWhile } from 'rxjs';
 import { ApiService } from '../../core/api.service';
-import { Execution } from '../../core/models';
+import { Execution, NodeLog } from '../../core/models';
 
 @Component({
   selector: 'app-executions',
@@ -90,12 +90,12 @@ import { Execution } from '../../core/models';
             <!-- Node logs -->
             <h3>Logs par noeud</h3>
             @for (log of latestExecution()!.node_logs; track log.id) {
-              <mat-expansion-panel>
+              <mat-expansion-panel style="background:#1a1a2e; color:#e0e0e0; margin-bottom:4px">
                 <mat-expansion-panel-header>
-                  <mat-panel-title>
+                  <mat-panel-title style="color:#e0e0e0">
                     {{ statusIcon(log.status) }} {{ log.node_id }}
                   </mat-panel-title>
-                  <mat-panel-description>
+                  <mat-panel-description style="color:#aaa">
                     {{ log.node_type }} · {{ log.input_tokens + log.output_tokens }} tokens ·
                     {{ log.duration_ms }}ms
                   </mat-panel-description>
@@ -104,7 +104,7 @@ import { Execution } from '../../core/models';
                   <p style="color:#ef5350">{{ log.error }}</p>
                 }
                 @if (log.outputs) {
-                  <pre style="background:#0d0d1a; padding:12px; border-radius:4px; font-size:0.8rem; white-space:pre-wrap; overflow:auto">{{
+                  <pre style="background:#0d0d1a; color:#cdd6f4; padding:12px; border-radius:4px; font-size:0.8rem; white-space:pre-wrap; overflow:auto">{{
                     log.outputs | json
                   }}</pre>
                 }
@@ -115,21 +115,60 @@ import { Execution } from '../../core/models';
       }
 
       <!-- History -->
-      <h2>Historique</h2>
+      <h2 style="color:#fff">Historique</h2>
       @for (ex of executions(); track ex.id) {
-        <div style="display:flex; align-items:center; padding:12px; border-bottom:1px solid #222; gap:12px">
-          <span>{{ statusIcon(ex.status) }}</span>
-          <code style="color:#888; font-size:0.75rem">{{ ex.id | slice:0:8 }}...</code>
-          <span [class]="'status-chip ' + ex.status" style="padding:2px 8px; border-radius:12px; font-size:0.75rem">
-            {{ ex.status }}
-          </span>
-          <span style="flex:1"></span>
-          <span style="color:#666; font-size:0.8rem">
-            {{ ex.total_input_tokens + ex.total_output_tokens | number }} tokens ·
-            {{ '$' + (ex.total_cost_usd | number:'1.5-5') }}
-          </span>
-          <span style="color:#555; font-size:0.75rem">{{ ex.created_at | slice:0:19 }}</span>
-        </div>
+        <mat-expansion-panel style="background:#1a1a2e; color:#e0e0e0; margin-bottom:4px" (opened)="loadLogs(ex.id)">
+          <mat-expansion-panel-header>
+            <mat-panel-title style="color:#e0e0e0; gap:10px; align-items:center">
+              <span>{{ statusIcon(ex.status) }}</span>
+              <code style="color:#888; font-size:0.75rem">{{ ex.id }}</code>
+              <span [class]="'status-chip ' + ex.status"
+                style="padding:2px 8px; border-radius:12px; font-size:0.75rem">
+                {{ ex.status }}
+              </span>
+            </mat-panel-title>
+            <mat-panel-description style="color:#aaa; justify-content:flex-end; gap:16px">
+              <span>{{ ex.total_input_tokens + ex.total_output_tokens | number }} tokens · {{ '$' + (ex.total_cost_usd | number:'1.5-5') }}</span>
+              <span style="color:#555">{{ ex.created_at | slice:0:19 }}</span>
+            </mat-panel-description>
+          </mat-expansion-panel-header>
+
+          @let logs = loadedLogs()[ex.id];
+          @if (logs === undefined) {
+            <p style="color:#666; font-size:0.85rem">Chargement...</p>
+          } @else if (logs.length === 0) {
+            <p style="color:#666; font-size:0.85rem">Aucun log de noeud.</p>
+          } @else {
+            @for (log of logs; track log.id) {
+              <div style="border-top:1px solid #333; padding:10px 0">
+                <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px">
+                  <span>{{ statusIcon(log.status) }}</span>
+                  <strong style="color:#e0e0e0">{{ log.node_id }}</strong>
+                  <span style="color:#777; font-size:0.75rem">{{ log.node_type }}</span>
+                  <span style="flex:1"></span>
+                  <span style="color:#aaa; font-size:0.75rem">
+                    {{ log.input_tokens + log.output_tokens }} tokens · {{ log.duration_ms }}ms
+                  </span>
+                </div>
+                @if (log.inputs) {
+                  <div style="margin-bottom:4px">
+                    <span style="color:#888; font-size:0.7rem; text-transform:uppercase; letter-spacing:.05em">Inputs</span>
+                    <pre style="background:#0d0d1a; color:#cdd6f4; padding:8px; border-radius:4px; font-size:0.75rem; white-space:pre-wrap; overflow:auto; margin:4px 0 0">{{ log.inputs | json }}</pre>
+                  </div>
+                }
+                @if (log.outputs) {
+                  <div>
+                    <span style="color:#888; font-size:0.7rem; text-transform:uppercase; letter-spacing:.05em">Outputs</span>
+                    <pre style="background:#0d0d1a; color:#cdd6f4; padding:8px; border-radius:4px; font-size:0.75rem; white-space:pre-wrap; overflow:auto; margin:4px 0 0">{{ log.outputs | json }}</pre>
+                  </div>
+                }
+                @if (log.error) {
+                  <p style="color:#ef5350; margin:4px 0 0">{{ log.error }}</p>
+                }
+              </div>
+            }
+          }
+        </mat-expansion-panel>
       }
     </div>
   `,
@@ -146,6 +185,8 @@ export class ExecutionsComponent implements OnInit {
   executions = signal<Execution[]>([]);
   latestExecution = signal<Execution | null>(null);
   isRunning = signal(false);
+  loadedLogs = signal<Record<string, NodeLog[]>>({});
+  private loadingIds = new Set<string>();
 
   ngOnInit() {
     this.ucId = this.route.snapshot.paramMap.get('ucId')!;
@@ -155,6 +196,18 @@ export class ExecutionsComponent implements OnInit {
 
   loadHistory() {
     this.api.getExecutions(this.ucId, this.wfId).subscribe(exs => this.executions.set(exs));
+  }
+
+  loadLogs(execId: string) {
+    if (this.loadedLogs()[execId] !== undefined || this.loadingIds.has(execId)) return;
+    this.loadingIds.add(execId);
+    this.api.getExecution(this.ucId, this.wfId, execId).subscribe({
+      next: ex => {
+        this.loadedLogs.set({ ...this.loadedLogs(), [execId]: ex.node_logs ?? [] });
+        this.loadingIds.delete(execId);
+      },
+      error: () => this.loadingIds.delete(execId),
+    });
   }
 
   run() {

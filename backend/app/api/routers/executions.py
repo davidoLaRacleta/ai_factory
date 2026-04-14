@@ -7,7 +7,7 @@ import uuid
 
 from app.core.database import get_db, AsyncSessionLocal
 from app.models.models import Execution, Workflow, NodeLog, ExecutionStatus
-from app.schemas.schemas import ExecutionCreate, ExecutionOut, WorkflowDefinition
+from app.schemas.schemas import ExecutionCreate, ExecutionOut, ExecutionSummary, WorkflowDefinition
 from app.services.workflow_engine import WorkflowEngine
 
 router = APIRouter(prefix="/use-cases/{uc_id}/workflows/{wf_id}/executions", tags=["Executions"])
@@ -109,7 +109,7 @@ async def run_workflow(
     return result.scalar_one()
 
 
-@router.get("/", response_model=list[ExecutionOut])
+@router.get("/", response_model=list[ExecutionSummary])
 async def list_executions(
     uc_id: str,
     wf_id: str,
@@ -120,7 +120,6 @@ async def list_executions(
     stmt = (
         select(Execution)
         .where(Execution.workflow_id == wf_id)
-        .options(selectinload(Execution.node_logs))
         .offset(skip)
         .limit(limit)
         .order_by(Execution.created_at.desc())

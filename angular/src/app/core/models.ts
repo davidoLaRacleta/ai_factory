@@ -95,7 +95,7 @@ export interface Execution {
   started_at?: string;
   completed_at?: string;
   created_at: string;
-  node_logs: NodeLog[];
+  node_logs?: NodeLog[];
 }
 
 export interface Prompt {

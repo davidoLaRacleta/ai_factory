@@ -185,7 +185,8 @@ class NodeLogOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class ExecutionOut(BaseModel):
+class ExecutionSummary(BaseModel):
+    """Lightweight execution row — no node logs."""
     id: str
     workflow_id: str
     use_case_id: str
@@ -200,9 +201,13 @@ class ExecutionOut(BaseModel):
     started_at: Optional[datetime]
     completed_at: Optional[datetime]
     created_at: datetime
-    node_logs: list[NodeLogOut] = []
 
     model_config = {"from_attributes": True}
+
+
+class ExecutionOut(ExecutionSummary):
+    """Full execution with per-node logs."""
+    node_logs: list[NodeLogOut] = []
 
 
 # ──────────────────────────────────────────────────────────────────────────────
