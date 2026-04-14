@@ -69,24 +69,56 @@ import { Prompt } from '../../core/models';
             </mat-panel-description>
           </mat-expansion-panel-header>
 
-          <p style="color:#aaa">{{ p.description || 'Pas de description.' }}</p>
-          <pre style="background:#0d0d1a; padding:12px; border-radius:4px; font-size:0.8rem; white-space:pre-wrap">{{ p.template }}</pre>
-
-          <!-- Test render -->
-          <h4>Tester le rendu</h4>
-          @for (v of p.variables; track v) {
-            <mat-form-field style="margin-right:12px">
-              <mat-label>{{ v }}</mat-label>
-              <input matInput [(ngModel)]="testVars[p.id + '_' + v]">
-            </mat-form-field>
-          }
-          <div style="margin:12px 0">
-            <button mat-stroked-button (click)="renderPrompt(p)">Rendre</button>
-          </div>
-          @if (rendered()[p.id]) {
-            <div style="background:#1a1a2e; padding:12px; border-radius:4px; font-family:monospace; font-size:0.85rem; white-space:pre-wrap">
-              {{ rendered()[p.id] }}
+          @if (editingId() === p.id) {
+            <!-- Edit form -->
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:12px">
+              <mat-form-field style="grid-column:1/-1">
+                <mat-label>Description</mat-label>
+                <input matInput [(ngModel)]="editDesc">
+              </mat-form-field>
+              <mat-form-field style="grid-column:1/-1">
+                <mat-label>Variables (virgule)</mat-label>
+                <input matInput [(ngModel)]="editVars">
+              </mat-form-field>
             </div>
+            <textarea [(ngModel)]="editTemplate"
+              style="width:100%; height:200px; background:#1e1e2e; color:#cdd6f4;
+                     border:1px solid #333; font-family:monospace; font-size:0.8rem;
+                     padding:12px; resize:vertical; outline:none; border-radius:4px;"></textarea>
+            <div style="display:flex; gap:8px; margin-top:12px">
+              <button mat-raised-button color="primary" (click)="save(p)">Enregistrer</button>
+              <button mat-button (click)="editingId.set(null)">Annuler</button>
+            </div>
+          } @else {
+            <!-- Read-only view -->
+            <p style="color:#aaa">{{ p.description || 'Pas de description.' }}</p>
+            <pre style="background:#0d0d1a; padding:12px; border-radius:4px; font-size:0.8rem; white-space:pre-wrap">{{ p.template }}</pre>
+
+            <div style="display:flex; gap:8px; margin-bottom:16px">
+              <button mat-stroked-button (click)="startEdit(p)">
+                <mat-icon>edit</mat-icon> Modifier
+              </button>
+              <button mat-stroked-button color="warn" (click)="delete(p)">
+                <mat-icon>delete</mat-icon> Supprimer
+              </button>
+            </div>
+
+            <!-- Test render -->
+            <h4>Tester le rendu</h4>
+            @for (v of p.variables; track v) {
+              <mat-form-field style="margin-right:12px">
+                <mat-label>{{ v }}</mat-label>
+                <input matInput [(ngModel)]="testVars[p.id + '_' + v]">
+              </mat-form-field>
+            }
+            <div style="margin:12px 0">
+              <button mat-stroked-button (click)="renderPrompt(p)">Rendre</button>
+            </div>
+            @if (rendered()[p.id]) {
+              <div style="background:#1a1a2e; padding:12px; border-radius:4px; font-family:monospace; font-size:0.85rem; white-space:pre-wrap">
+                {{ rendered()[p.id] }}
+              </div>
+            }
           }
         </mat-expansion-panel>
       }
@@ -114,6 +146,11 @@ export class PromptsComponent implements OnInit {
   rendered = signal<Record<string, string>>({});
   readonly templatePlaceholder = 'Contexte:\n{{ context }}\n\nQuestion: {{ query }}\n\nRéponse:';
 
+  editingId = signal<string | null>(null);
+  editDesc = '';
+  editVars = '';
+  editTemplate = '';
+
   ngOnInit() { this.load(); }
 
   load() { this.api.getPrompts().subscribe(ps => this.prompts.set(ps)); }
@@ -128,6 +165,39 @@ export class PromptsComponent implements OnInit {
       next: () => {
         this.snack.open('Prompt créé ✓', '', { duration: 3000 });
         this.showCreate.set(false);
+        this.load();
+      },
+      error: e => this.snack.open(`Erreur: ${e.error?.detail ?? e.message}`, '', { duration: 5000 }),
+    });
+  }
+
+  startEdit(p: Prompt) {
+    this.editDesc = p.description ?? '';
+    this.editVars = p.variables.join(', ');
+    this.editTemplate = p.template;
+    this.editingId.set(p.id);
+  }
+
+  save(p: Prompt) {
+    this.api.updatePrompt(p.id, {
+      description: this.editDesc || undefined,
+      template: this.editTemplate,
+      variables: this.editVars.split(',').map(v => v.trim()).filter(Boolean),
+    }).subscribe({
+      next: () => {
+        this.snack.open('Prompt mis à jour ✓', '', { duration: 3000 });
+        this.editingId.set(null);
+        this.load();
+      },
+      error: e => this.snack.open(`Erreur: ${e.error?.detail ?? e.message}`, '', { duration: 5000 }),
+    });
+  }
+
+  delete(p: Prompt) {
+    if (!confirm(`Supprimer le prompt "${p.name}" ?`)) return;
+    this.api.deletePrompt(p.id).subscribe({
+      next: () => {
+        this.snack.open('Prompt supprimé', '', { duration: 3000 });
         this.load();
       },
       error: e => this.snack.open(`Erreur: ${e.error?.detail ?? e.message}`, '', { duration: 5000 }),

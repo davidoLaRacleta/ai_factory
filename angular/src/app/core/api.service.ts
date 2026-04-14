@@ -89,6 +89,14 @@ export class ApiService {
     return this.http.post<Prompt>(`${this.base}/prompts/`, data);
   }
 
+  updatePrompt(id: string, data: Partial<Prompt>): Observable<Prompt> {
+    return this.http.patch<Prompt>(`${this.base}/prompts/${id}`, data);
+  }
+
+  deletePrompt(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/prompts/${id}`);
+  }
+
   renderPrompt(promptId: string, variables: Record<string, string>): Observable<{ rendered: string }> {
     return this.http.post<{ rendered: string }>(`${this.base}/prompts/${promptId}/render`, variables);
   }
