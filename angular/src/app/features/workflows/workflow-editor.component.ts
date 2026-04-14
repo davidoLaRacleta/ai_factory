@@ -1,16 +1,31 @@
 /**
- * Workflow Editor Component
- * ─────────────────────────
- * Visual graph editor using SVG + Angular CDK drag-and-drop.
- * - Drag nodes to reposition them
- * - Click a node to edit its config
- * - Left panel: YAML source editor
- * - Right panel: SVG graph canvas
+ * WorkflowEditorComponent
+ * ───────────────────────
+ * Full-featured visual editor for a single GenAI workflow.
+ *
+ * Layout (two-column):
+ *   Left  — Node palette (add nodes) + YAML source editor (bidirectional sync)
+ *   Right — SVG graph canvas (pan, zoom, drag nodes, draw/delete edges)
+ *
+ * Side panel (slide-in from right):
+ *   Opens when a node is clicked. Shows editable config fields derived from
+ *   NODE_DOCS, plus a delete button. Closing or switching nodes triggers a
+ *   slide-out / slide-in animation.
+ *
+ * Key interactions:
+ *   • Click node          → open side panel with that node's config
+ *   • Drag node           → reposition; position persisted in definition + YAML
+ *   • Click output port   → start drawing an edge; click target node to confirm
+ *   • Click edge midpoint → delete that edge
+ *   • YAML "Refresh"      → parse YAML → rebuild graph
+ *   • Graph changes       → auto-sync back to YAML (syncYaml)
+ *   • Save                → PATCH workflow via API (yaml_source + definition)
  */
 
 import {
   Component, OnInit, inject, signal, computed, ElementRef, ViewChild
 } from '@angular/core';
+import { trigger, transition, style, animate } from '@angular/animations';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ReactiveFormsModule } from '@angular/forms';
@@ -31,8 +46,13 @@ import * as jsyaml from 'js-yaml';
 import { ApiService } from '../../core/api.service';
 import { Workflow, WorkflowNode } from '../../core/models';
 import { NodeDocDialogComponent } from '../docs/node-doc-dialog.component';
+import { NODE_DOCS } from '../docs/node-docs.data';
 
-// Node type metadata
+/**
+ * Visual metadata for each supported node type.
+ * Used to colour the node box and render the Material icon inside it.
+ * Must stay in sync with the backend node registry.
+ */
 const NODE_TYPES = [
   { type: 'input',           color: '#4CAF50', icon: 'input' },
   { type: 'output',          color: '#2196F3', icon: 'output' },
@@ -56,6 +76,17 @@ const NODE_TYPES = [
     MatCardModule, MatButtonModule, MatIconModule, MatTabsModule,
     MatFormFieldModule, MatInputModule, MatSnackBarModule, MatSelectModule,
     MatTooltipModule, MatExpansionModule, MatChipsModule, MatDialogModule,
+  ],
+  animations: [
+    trigger('slidePanel', [
+      transition(':enter', [
+        style({ transform: 'translateX(100%)', opacity: 0 }),
+        animate('200ms ease-out', style({ transform: 'translateX(0)', opacity: 1 })),
+      ]),
+      transition(':leave', [
+        animate('180ms ease-in', style({ transform: 'translateX(100%)', opacity: 0 })),
+      ]),
+    ]),
   ],
   template: `
     <div class="page-container">
@@ -278,39 +309,119 @@ const NODE_TYPES = [
 
       <!-- Node config panel (slide-in) -->
       @if (selectedNodeId() && selectedNodeDef()) {
-        <div style="position:fixed; right:0; top:64px; bottom:0; width:320px;
-                    background:#1a1a2e; border-left:1px solid #333; padding:16px;
+        <div @slidePanel style="position:fixed; right:0; top:64px; bottom:0; width:340px;
+                    background:#1a1a2e; border-left:1px solid #333; padding:16px 16px 0;
                     overflow-y:auto; z-index:100; color:#e0e0e0">
-          <div style="display:flex; align-items:center; margin-bottom:16px">
-            <h3 style="margin:0; flex:1; color:#fff">{{ selectedNodeDef()!.label || selectedNodeId() }}</h3>
-            <button mat-icon-button (click)="selectedNodeId.set(null)" style="color:#e0e0e0">
+
+          <!-- Header -->
+          <div style="display:flex; align-items:center; margin-bottom:10px">
+            <h3 style="margin:0; flex:1; color:#fff; font-size:1rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">
+              {{ selectedNodeDef()!.label || selectedNodeId() }}
+            </h3>
+            <button mat-icon-button (click)="selectedNodeId.set(null)" style="color:#aaa">
               <mat-icon>close</mat-icon>
             </button>
           </div>
 
-          <div style="display:flex; align-items:center; gap:8px; margin-bottom:12px">
-            <code style="color:#cdd6f4; font-size:0.8rem">{{ selectedNodeDef()!.type }}</code>
+          <!-- Type badge + Docs button -->
+          <div style="display:flex; align-items:center; gap:8px; margin-bottom:16px">
+            <span style="background:#0d0d1a; color:#ce93d8; font-size:0.75rem; padding:2px 10px;
+                         border-radius:4px; font-family:monospace">{{ selectedNodeDef()!.type }}</span>
             <span style="flex:1"></span>
-            <button mat-stroked-button style="font-size:0.75rem; height:28px; line-height:28px;
-                    color:#7c4dff; border-color:#7c4dff; padding:0 10px"
+            <button mat-stroked-button style="font-size:0.72rem; height:26px; color:#7c4dff;
+                    border-color:#7c4dff; padding:0 8px; line-height:26px"
               (click)="openNodeDocs(selectedNodeDef()!.type)"
-              matTooltip="Voir la documentation de ce noeud">
-              <mat-icon style="font-size:14px; width:14px; height:14px; margin-right:4px; vertical-align:middle">menu_book</mat-icon>
+              matTooltip="Documentation de ce noeud">
+              <mat-icon style="font-size:13px; width:13px; height:13px; margin-right:3px; vertical-align:middle">menu_book</mat-icon>
               Docs
             </button>
           </div>
 
-          <!-- Dependencies / conditions -->
+          <!-- Label -->
+          <div style="font-size:0.7rem; color:#aaa; text-transform:uppercase; letter-spacing:.06em; margin-bottom:4px">Label</div>
+          <input [ngModel]="nodeLabel()" (ngModelChange)="nodeLabel.set($event)" placeholder="Nom affiché sur le noeud"
+            style="width:100%; box-sizing:border-box; background:#0d0d1a; color:#fff;
+                   border:1px solid #444; border-radius:4px; padding:7px 10px;
+                   font-size:0.82rem; outline:none; margin-bottom:14px">
+
+          <!-- Documented params -->
+          @if (nodeDocs()?.params?.length) {
+            <div style="font-size:0.7rem; color:#aaa; text-transform:uppercase; letter-spacing:.06em; margin-bottom:8px">
+              Paramètres
+            </div>
+            @for (p of nodeDocs()!.params; track p.name) {
+              <div style="margin-bottom:12px">
+                <!-- Param name row -->
+                <div style="display:flex; align-items:center; gap:4px; margin-bottom:3px">
+                  <span style="color:#cdd6f4; font-size:0.78rem; font-weight:500; font-family:monospace">{{ p.name }}</span>
+                  @if (p.required) {
+                    <span style="color:#ef9a9a; font-size:0.7rem" matTooltip="Requis">*</span>
+                  }
+                  <span style="flex:1"></span>
+                  <span style="color:#555; font-size:0.67rem">{{ p.type }}</span>
+                  <mat-icon style="font-size:13px; width:13px; height:13px; color:#555; cursor:help; flex-shrink:0"
+                    [matTooltip]="p.description + (p.default !== undefined ? ' (défaut : ' + p.default + ')' : '')">
+                    info_outline
+                  </mat-icon>
+                </div>
+
+                <!-- Enum or Boolean → native select -->
+                @if (p.values || p.type === 'boolean') {
+                  <select [ngModel]="nodeConfigStr()[p.name]" (ngModelChange)="setNodeConfigField(p.name, $event)"
+                    style="width:100%; box-sizing:border-box; background:#0d0d1a; color:#fff;
+                           border:1px solid #444; border-radius:4px; padding:7px 10px;
+                           font-size:0.82rem; outline:none; cursor:pointer">
+                    <option value="">— non défini —</option>
+                    @if (p.values) {
+                      @for (v of p.values; track v) { <option [value]="v">{{ v }}</option> }
+                    } @else {
+                      <option value="true">true</option>
+                      <option value="false">false</option>
+                    }
+                  </select>
+
+                <!-- Object or Jinja2 → textarea -->
+                } @else if (p.type === 'object' || p.type.includes('Jinja2')) {
+                  <textarea [ngModel]="nodeConfigStr()[p.name]" (ngModelChange)="setNodeConfigField(p.name, $event)"
+                    [placeholder]="p.example ?? p.default ?? ''"
+                    rows="3"
+                    style="width:100%; box-sizing:border-box; background:#0d0d1a; color:#cdd6f4;
+                           border:1px solid #444; border-radius:4px; padding:7px 10px;
+                           font-family:monospace; font-size:0.75rem; resize:vertical; outline:none"></textarea>
+
+                <!-- Number -->
+                } @else if (p.type === 'integer' || p.type === 'float') {
+                  <input type="number" [ngModel]="nodeConfigStr()[p.name]" (ngModelChange)="setNodeConfigField(p.name, $event)"
+                    [placeholder]="p.default ?? ''"
+                    style="width:100%; box-sizing:border-box; background:#0d0d1a; color:#fff;
+                           border:1px solid #444; border-radius:4px; padding:7px 10px;
+                           font-size:0.82rem; outline:none">
+
+                <!-- Plain string -->
+                } @else {
+                  <input [ngModel]="nodeConfigStr()[p.name]" (ngModelChange)="setNodeConfigField(p.name, $event)"
+                    [placeholder]="p.example ?? p.default ?? ''"
+                    style="width:100%; box-sizing:border-box; background:#0d0d1a; color:#fff;
+                           border:1px solid #444; border-radius:4px; padding:7px 10px;
+                           font-size:0.82rem; outline:none">
+                }
+              </div>
+            }
+          }
+
+          <!-- Dependencies (read-only) -->
           @if (selectedNodeDef()!.depends_on.length) {
-            <h4 style="color:#fff">Dépendances</h4>
+            <div style="font-size:0.7rem; color:#aaa; text-transform:uppercase; letter-spacing:.06em; margin:14px 0 8px">
+              Dépendances
+            </div>
             @for (dep of selectedNodeDef()!.depends_on; track dep.node_id) {
-              <mat-expansion-panel style="background:#0d0d1a">
+              <mat-expansion-panel style="background:#0d0d1a; margin-bottom:4px">
                 <mat-expansion-panel-header>
-                  <mat-panel-title style="color:#e0e0e0">{{ dep.node_id }}</mat-panel-title>
-                  <mat-panel-description style="color:#aaa">{{ dep.condition_logic }}</mat-panel-description>
+                  <mat-panel-title style="color:#e0e0e0; font-size:0.85rem">{{ dep.node_id }}</mat-panel-title>
+                  <mat-panel-description style="color:#aaa; font-size:0.78rem">{{ dep.condition_logic }}</mat-panel-description>
                 </mat-expansion-panel-header>
                 @for (cond of dep.conditions; track cond.field) {
-                  <div style="background:#1a1a2e; padding:8px; border-radius:4px; margin:4px 0; font-size:0.8rem">
+                  <div style="background:#1a1a2e; padding:8px; border-radius:4px; margin:4px 0; font-size:0.78rem">
                     <code style="color:#cdd6f4">{{ cond.field }} {{ cond.operator }} {{ cond.value }}</code>
                   </div>
                 }
@@ -318,52 +429,126 @@ const NODE_TYPES = [
             }
           }
 
-          <!-- Config -->
-          <h4 style="color:#fff">Configuration</h4>
-          <pre style="background:#0d0d1a; color:#cdd6f4; padding:12px; border-radius:4px; font-size:0.75rem; overflow:auto; white-space:pre-wrap">{{
-            selectedNodeDef()!.config | json
-          }}</pre>
+          <!-- Sticky action buttons -->
+          <div style="position:sticky; bottom:0; background:#1a1a2e; padding:12px 0;
+                      margin-top:16px; border-top:1px solid #2a2a3e; display:flex; gap:8px">
+            <button mat-raised-button style="flex:1; background:#7c4dff; color:#fff" (click)="applyNodeConfig()">
+              Appliquer
+            </button>
+            <button mat-stroked-button color="warn" (click)="deleteNode(selectedNodeId()!)"
+              matTooltip="Supprimer ce noeud" style="min-width:40px; padding:0 12px">
+              🗑
+            </button>
+          </div>
         </div>
       }
     </div>
   `,
 })
 export class WorkflowEditorComponent implements OnInit {
-  private readonly api = inject(ApiService);
-  private readonly route = inject(ActivatedRoute);
-  private readonly snack = inject(MatSnackBar);
+
+  // ── Services ──────────────────────────────────────────────────────────────
+
+  private readonly api    = inject(ApiService);
+  private readonly route  = inject(ActivatedRoute);
+  private readonly snack  = inject(MatSnackBar);
   private readonly dialog = inject(MatDialog);
 
+  constructor() {}
+
+  // ── Template ref ──────────────────────────────────────────────────────────
+
+  /** Reference to the SVG element used to compute mouse coordinates. */
   @ViewChild('svgCanvas') svgCanvas!: ElementRef<SVGElement>;
+
+  // ── Route params & workflow state ─────────────────────────────────────────
 
   ucId = '';
   wfId = '';
+
+  /** The full workflow object loaded from the API. Drives all computed signals. */
   workflow = signal<Workflow | null>(null);
+
+  /** Raw YAML string displayed in the left editor panel. Kept in sync with
+   *  `workflow.definition` via `syncYaml()` (graph → YAML) and `refreshGraph()`
+   *  (YAML → graph). */
   yamlSource = '';
+
+  /** Non-null when the current YAML content fails to parse. Shown as an error
+   *  banner below the YAML textarea. */
   yamlError = signal<string | null>(null);
+
+  /** ID of the node whose config panel is currently open (null = panel closed). */
   selectedNodeId = signal<string | null>(null);
+
+  /** Static palette list rendered in the node-type toolbar. */
   nodeTypes = NODE_TYPES;
 
-  // Pan & zoom
+  // ── Pan & zoom ────────────────────────────────────────────────────────────
+
+  /** Current SVG viewport translation applied via a <g transform="translate…"> */
   panX = 40;
   panY = 40;
-  zoom = 1;
-  private isPanning = false;
-  private panStart = { x: 0, y: 0 };
 
-  // Drag state
+  /** Current SVG viewport scale. Zoom in/out is not yet exposed in the UI but
+   *  the value is used for coordinate conversions during drag. */
+  zoom = 1;
+
+  private isPanning = false;
+  private panStart  = { x: 0, y: 0 };
+
+  // ── Node drag ─────────────────────────────────────────────────────────────
+
+  /** ID of the node currently being dragged, or null when idle. */
   private draggingNodeId: string | null = null;
+
+  /** Mouse offset relative to the node centre at drag-start.
+   *  Used to compute the new position on every mousemove. */
   private dragStart = { x: 0, y: 0 };
+
+  /** In-memory position overrides.  Updated in real time while dragging and
+   *  written back to `workflow.definition.nodes[].position` on mouseup so the
+   *  positions survive a YAML round-trip. */
   private nodePositions = new Map<string, { x: number; y: number }>();
 
-  // Edge creation state
+  // ── Edge creation ─────────────────────────────────────────────────────────
+
+  /** ID of the source node while the user is drawing a new edge.
+   *  Non-null means "connecting mode" is active (cursor becomes crosshair). */
   connectingFrom = signal<string | null>(null);
+
+  /** Coordinates of the dashed preview line shown while drawing an edge.
+   *  x1/y1 = source node output port; x2/y2 = current mouse position. */
   pendingLine = signal<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
 
-  // Metadata editing
+  // ── Workflow metadata editing (name / description) ────────────────────────
+
+  /** True while the inline name/description edit form is visible in the header. */
   editingMeta = signal(false);
   editName = '';
   editDesc = '';
+
+  // ── Node config side panel ────────────────────────────────────────────────
+
+  /** Display label shown at the top of the config panel and on the node box.
+   *  Stored as a signal so template bindings update immediately on node switch. */
+  nodeLabel = signal('');
+
+  /** Form values for all documented parameters of the selected node.
+   *  Keys = param names, values = strings (coerced to proper types in
+   *  `applyNodeConfig` before writing back to the definition).
+   *  Using a signal ensures the template re-renders when `loadNodeForm` replaces
+   *  the whole map during a node switch. */
+  nodeConfigStr = signal<Record<string, string>>({});
+
+  nodeDocs = computed(() => {
+    const nid = this.selectedNodeId();
+    const wf = this.workflow();
+    if (!nid || !wf) return null;
+    const node = wf.definition.nodes.find(n => n.id === nid);
+    if (!node) return null;
+    return NODE_DOCS.find(d => d.type === node.type) ?? null;
+  });
 
   selectedNodeDef = computed(() => {
     const nid = this.selectedNodeId();
@@ -443,7 +628,82 @@ export class WorkflowEditorComponent implements OnInit {
       this.pendingLine.set(null);
       return;
     }
-    this.selectedNodeId.set(this.selectedNodeId() === id ? null : id);
+    // Toggle off
+    if (this.selectedNodeId() === id) {
+      this.selectedNodeId.set(null);
+      return;
+    }
+    // Slide out, then slide in the new node after leave animation completes
+    this.selectedNodeId.set(null);
+    setTimeout(() => {
+      this.selectedNodeId.set(id);
+      this.loadNodeForm(id);
+    }, 200);
+  }
+
+  private loadNodeForm(nodeId: string) {
+    const wf = this.workflow();
+    if (!wf) return;
+    const node = wf.definition.nodes.find(n => n.id === nodeId);
+    if (!node) return;
+    this.nodeLabel.set(node.label ?? node.id);
+    const fresh: Record<string, string> = {};
+    const docs = NODE_DOCS.find(d => d.type === node.type);
+    if (docs) {
+      for (const p of docs.params) fresh[p.name] = p.default ?? '';
+    }
+    for (const [k, v] of Object.entries(node.config)) {
+      fresh[k] = typeof v === 'object' && v !== null ? JSON.stringify(v, null, 2) : String(v ?? '');
+    }
+    this.nodeConfigStr.set(fresh);
+  }
+
+  setNodeConfigField(key: string, val: string) {
+    this.nodeConfigStr.update(cfg => ({ ...cfg, [key]: val }));
+  }
+
+  deleteNode(nodeId: string) {
+    const wf = this.workflow();
+    if (!wf) return;
+    const nodes = wf.definition.nodes.filter(n => n.id !== nodeId);
+    const edges = wf.definition.edges.filter(e => e.from !== nodeId && e.to !== nodeId);
+    this.nodePositions.delete(nodeId);
+    this.workflow.set({ ...wf, definition: { ...wf.definition, nodes, edges } });
+    this.selectedNodeId.set(null);
+    this.syncYaml();
+  }
+
+  applyNodeConfig() {
+    const nid = this.selectedNodeId();
+    const wf = this.workflow();
+    if (!nid || !wf) return;
+    const node = wf.definition.nodes.find(n => n.id === nid);
+    if (!node) return;
+    const docs = NODE_DOCS.find(d => d.type === node.type);
+    const docParamNames = new Set(docs?.params.map(p => p.name) ?? []);
+
+    const config: Record<string, unknown> = {};
+    // Preserve undocumented params from original config
+    for (const [k, v] of Object.entries(node.config)) {
+      if (!docParamNames.has(k)) config[k] = v;
+    }
+    // Apply form values with type coercion
+    for (const [k, raw] of Object.entries(this.nodeConfigStr())) {
+      if (raw === '' || raw === undefined) continue;
+      const p = docs?.params.find(p => p.name === k);
+      if (!p) { config[k] = raw; continue; }
+      if (p.type === 'integer') config[k] = parseInt(raw, 10);
+      else if (p.type === 'float') config[k] = parseFloat(raw);
+      else if (p.type === 'boolean') config[k] = raw === 'true';
+      else if (p.type === 'object') { try { config[k] = JSON.parse(raw); } catch { config[k] = raw; } }
+      else config[k] = raw;
+    }
+    const nodes = wf.definition.nodes.map(n =>
+      n.id === nid ? { ...n, label: this.nodeLabel() || n.id, config } : n
+    );
+    this.workflow.set({ ...wf, definition: { ...wf.definition, nodes } });
+    this.syncYaml();
+    this.snack.open('Noeud mis à jour ✓', '', { duration: 2000 });
   }
 
   startConnect(event: MouseEvent, nodeId: string) {
