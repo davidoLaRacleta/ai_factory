@@ -205,7 +205,7 @@ type NodeTypeStr = NodeTypeTuple[number]['type'];
           <p style="color:#888; font-size:0.8rem">Type: <code>{{ selectedNodeDef()!.type }}</code></p>
 
           <!-- Dependencies / conditions -->
-          @if (selectedNodeDef()!.depends_on?.length) {
+          @if (selectedNodeDef()!.depends_on.length) {
             <h4>Dépendances</h4>
             @for (dep of selectedNodeDef()!.depends_on; track dep.node_id) {
               <mat-expansion-panel>

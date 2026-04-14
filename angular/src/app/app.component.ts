@@ -22,21 +22,21 @@ import { MatButtonModule } from '@angular/material/button';
           <span style="font-size:1.1rem; font-weight:600; color:#e0e0e0">GenAI Platform</span>
         </div>
         <mat-nav-list>
-          <a mat-list-item routerLink="/dashboard" routerLinkActive="active-nav">
+          <a mat-list-item class="menu_option" routerLink="/dashboard" routerLinkActive="active-nav">
             <mat-icon matListItemIcon>dashboard</mat-icon>
-            <span matListItemTitle>Dashboard</span>
+            <span class="white" matListItemTitle>Dashboard</span>
           </a>
-          <a mat-list-item routerLink="/use-cases" routerLinkActive="active-nav">
+          <a mat-list-item class="menu_option" routerLink="/use-cases" routerLinkActive="active-nav">
             <mat-icon matListItemIcon>folder_special</mat-icon>
-            <span matListItemTitle>Use Cases</span>
+            <span class="white" matListItemTitle>Use Cases</span>
           </a>
-          <a mat-list-item routerLink="/monitoring" routerLinkActive="active-nav">
+          <a mat-list-item class="menu_option" routerLink="/monitoring" routerLinkActive="active-nav">
             <mat-icon matListItemIcon>monitoring</mat-icon>
-            <span matListItemTitle>Monitoring</span>
+            <span class="white" matListItemTitle>Monitoring</span>
           </a>
-          <a mat-list-item routerLink="/prompts" routerLinkActive="active-nav">
+          <a mat-list-item class="menu_option" routerLink="/prompts" routerLinkActive="active-nav">
             <mat-icon matListItemIcon>edit_note</mat-icon>
-            <span matListItemTitle>Prompts</span>
+            <span class="white" matListItemTitle>Prompts</span>
           </a>
         </mat-nav-list>
       </mat-sidenav>
@@ -53,8 +53,9 @@ import { MatButtonModule } from '@angular/material/button';
     </mat-sidenav-container>
   `,
   styles: [`
-    .active-nav { background: rgba(124,77,255,0.15) !important; }
+    .active-nav { background: rgba(118, 78, 228, 0.15) !important; }
     .active-nav mat-icon { color: #7c4dff; }
+    .white { color: #ffffff;}
   `],
 })
 export class AppComponent {}

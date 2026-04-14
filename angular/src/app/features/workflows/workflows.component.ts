@@ -73,8 +73,8 @@ import { Workflow } from '../../core/models';
             <mat-card-content>
               <p style="color:#aaa">{{ wf.description || 'Pas de description.' }}</p>
               <p style="font-size:0.8rem; color:#666">
-                {{ wf.definition.nodes?.length || 0 }} noeuds ·
-                {{ wf.definition.edges?.length || 0 }} connexions
+                {{ wf.definition.nodes.length || 0 }} noeuds ·
+                {{ wf.definition.edges.length || 0 }} connexions
               </p>
             </mat-card-content>
             <mat-card-actions>
