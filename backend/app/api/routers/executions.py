@@ -93,7 +93,6 @@ async def run_workflow(
     )
     db.add(execution)
     await db.flush()
-    await db.refresh(execution)
 
     background_tasks.add_task(
         _run_workflow_bg,
@@ -101,7 +100,13 @@ async def run_workflow(
         wf.definition,
         payload.inputs,
     )
-    return execution
+
+    result = await db.execute(
+        select(Execution)
+        .where(Execution.id == execution.id)
+        .options(selectinload(Execution.node_logs))
+    )
+    return result.scalar_one()
 
 
 @router.get("/", response_model=list[ExecutionOut])

@@ -22,13 +22,13 @@ import { MatButtonModule } from '@angular/material/button';
           <span style="font-size:1.1rem; font-weight:600; color:#e0e0e0">GenAI Platform</span>
         </div>
         <mat-nav-list>
-          <a mat-list-item class="menu_option" routerLink="/dashboard" routerLinkActive="active-nav">
-            <mat-icon matListItemIcon>dashboard</mat-icon>
-            <span class="white" matListItemTitle>Dashboard</span>
-          </a>
           <a mat-list-item class="menu_option" routerLink="/use-cases" routerLinkActive="active-nav">
             <mat-icon matListItemIcon>folder_special</mat-icon>
             <span class="white" matListItemTitle>Use Cases</span>
+          </a>
+          <a mat-list-item class="menu_option" routerLink="/dashboard" routerLinkActive="active-nav">
+            <mat-icon matListItemIcon>dashboard</mat-icon>
+            <span class="white" matListItemTitle>Dashboard</span>
           </a>
           <a mat-list-item class="menu_option" routerLink="/monitoring" routerLinkActive="active-nav">
             <mat-icon matListItemIcon>monitoring</mat-icon>
