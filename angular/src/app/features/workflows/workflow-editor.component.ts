@@ -26,6 +26,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatExpansionModule } from '@angular/material/expansion';
 import { MatChipsModule } from '@angular/material/chips';
+import * as jsyaml from 'js-yaml';
 import { ApiService } from '../../core/api.service';
 import { Workflow, WorkflowNode } from '../../core/models';
 
@@ -100,15 +101,27 @@ type NodeTypeStr = NodeTypeTuple[number]['type'];
           <mat-card style="flex:1; overflow:hidden; display:flex; flex-direction:column">
             <mat-card-header>
               <mat-card-title style="font-size:0.9rem">Définition YAML</mat-card-title>
+              <span style="flex:1"></span>
+              <button mat-stroked-button style="color:#e0e0e0; border-color:#555; font-size:0.8rem"
+                (click)="refreshGraph()" matTooltip="Mettre à jour le graphique">
+                <mat-icon style="font-size:16px; height:16px; width:16px">refresh</mat-icon>
+                Rafraîchir
+              </button>
             </mat-card-header>
             <mat-card-content style="flex:1; overflow:hidden; display:flex; flex-direction:column">
               <textarea
                 [(ngModel)]="yamlSource"
-                style="flex:1; background:#1e1e2e; color:#cdd6f4; border:1px solid #333;
+                [style.border-color]="yamlError() ? '#f44336' : '#333'"
+                style="flex:1; background:#1e1e2e; color:#cdd6f4; border:1px solid;
                        font-family:monospace; font-size:0.8rem; padding:12px;
                        resize:none; outline:none; border-radius:4px; width:100%;"
                 spellcheck="false"
               ></textarea>
+              @if (yamlError()) {
+                <div style="color:#f44336; font-size:0.75rem; padding:6px 4px; font-family:monospace">
+                  {{ yamlError() }}
+                </div>
+              }
             </mat-card-content>
           </mat-card>
         </div>
@@ -243,6 +256,7 @@ export class WorkflowEditorComponent implements OnInit {
   wfId = '';
   workflow = signal<Workflow | null>(null);
   yamlSource = '';
+  yamlError = signal<string | null>(null);
   selectedNodeId = signal<string | null>(null);
   nodeTypes = NODE_TYPES;
 
@@ -382,6 +396,28 @@ export class WorkflowEditorComponent implements OnInit {
   }
 
   resetView() { this.panX = 40; this.panY = 40; this.zoom = 1; }
+
+  refreshGraph() {
+    try {
+      const parsed = jsyaml.load(this.yamlSource) as Record<string, unknown>;
+      const wf = this.workflow();
+      if (!wf) return;
+      this.workflow.set({
+        ...wf,
+        definition: {
+          name: (parsed['name'] as string) ?? wf.definition.name,
+          description: parsed['description'] as string | undefined,
+          version: (parsed['version'] as string) ?? wf.definition.version,
+          nodes: (parsed['nodes'] as typeof wf.definition.nodes) ?? [],
+          edges: (parsed['edges'] as typeof wf.definition.edges) ?? [],
+          global_config: (parsed['global_config'] as Record<string, unknown>) ?? {},
+        },
+      });
+      this.yamlError.set(null);
+    } catch (e: unknown) {
+      this.yamlError.set(e instanceof Error ? e.message : 'Erreur YAML');
+    }
+  }
 
   saveYaml() {
     this.api.updateWorkflow(this.ucId, this.wfId, { yaml_source: this.yamlSource }).subscribe({
