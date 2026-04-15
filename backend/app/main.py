@@ -2,9 +2,18 @@
 GenAI Platform — FastAPI application entry point.
 """
 
+import asyncio
+import sys
 from contextlib import asynccontextmanager
 import structlog
 from fastapi import FastAPI
+
+# ── Windows event loop fix ────────────────────────────────────────────────────
+# Python 3.8+ on Windows defaults to ProactorEventLoop. Some async libraries
+# (including older versions of aiosqlite) are incompatible with it.
+# SelectorEventLoop is the safe choice for SQLite workloads on Windows.
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import make_asgi_app
 
